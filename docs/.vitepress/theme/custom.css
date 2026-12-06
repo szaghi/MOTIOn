@@ -1,11 +1,8 @@
 /* MOTIOn · Mitsudomoe in Kujaku 孔雀 — Sumi family tokens for VitePress.
    Paper is :root, night is .dark. Every text pair is at least 4.5:1 on its ground. */
-@import url('https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
 :root {
-  --vp-font-family-base: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --vp-font-family-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-  --motion-font-display: 'Shippori Mincho', 'Hiragino Mincho ProN', serif;
+  --motion-font-display: var(--sumi-font-display);
   /* ground */
   --vp-c-bg: #eff6f4;
   --vp-c-bg-alt: #e6efec;
@@ -80,13 +77,13 @@
   --vp-code-block-bg: #020c0b;
 }
 
-/* names in the display face, tracked wide */
+/* names in the display face */
 .VPNavBarTitle .title,
 .VPHero .name,
 .VPHero .name .clip {
   font-family: var(--motion-font-display);
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-weight: var(--sumi-font-display-weight);
+  letter-spacing: var(--sumi-font-display-tracking);
 }
 .VPHero .name .clip {
   background: none;
