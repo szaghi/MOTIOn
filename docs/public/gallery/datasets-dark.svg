@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="674" height="424" viewBox="0 0 674 424" role="img" aria-label="the HDF5 file of rank 0">
+<title>the HDF5 file of rank 0</title>
+<rect x="0.5" y="0.5" width="673" height="423" rx="8" fill="#0a1d1a" stroke="#163330"/>
+<path d="M0.5 32V8.5a8 8 0 0 1 8-8h657a8 8 0 0 1 8 8V32z" fill="#020c0b" stroke="#163330"/>
+<circle cx="18" cy="16" r="6" fill="#5f9089"/><circle cx="38" cy="16" r="6" fill="#5f9089"/><circle cx="58" cy="16" r="6" fill="#5f9089"/>
+<text x="337.0" y="21" text-anchor="middle" font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#9cc2bb">the HDF5 file of rank 0</text>
+<text font-family="'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" fill="#e3f7f3" xml:space="preserve">
+<tspan x="18" y="59"><tspan fill="#3ff0d4">$</tspan> h5ls *curvilinear*_00.h5 | grep -c Dataset</tspan>
+<tspan x="18" y="78">132</tspan>
+<tspan x="18" y="97"><tspan fill="#3ff0d4">$</tspan> h5ls *curvilinear*_00.h5 | grep block_01-velocity</tspan>
+<tspan x="18" y="116">block_01-velocity        Dataset {5, 4, 3, 3}</tspan>
+<tspan x="18" y="135">block_01-velocity-I1P    Dataset {5, 4, 3, 3}</tspan>
+<tspan x="18" y="154">block_01-velocity-I2P    Dataset {5, 4, 3, 3}</tspan>
+<tspan x="18" y="173">block_01-velocity-I4P    Dataset {5, 4, 3, 3}</tspan>
+<tspan x="18" y="192">block_01-velocity-I8P    Dataset {5, 4, 3, 3}</tspan>
+<tspan x="18" y="211">block_01-velocity-R4P    Dataset {5, 4, 3, 3}</tspan>
+<tspan x="18" y="230"><tspan fill="#3ff0d4">$</tspan> h5dump -d block_01-time *curvilinear*_00.h5</tspan>
+<tspan x="18" y="249">HDF5 &quot;motion_write_xdmf_file_test-curvilinear-xh5f-mpi_00.h5&quot; {</tspan>
+<tspan x="18" y="268">DATASET &quot;block_01-time&quot; {</tspan>
+<tspan x="18" y="287">   DATATYPE  H5T_IEEE_F64LE</tspan>
+<tspan x="18" y="306">   DATASPACE  SIMPLE { ( 1 ) / ( 1 ) }</tspan>
+<tspan x="18" y="325">   DATA {</tspan>
+<tspan x="18" y="344">   (0): 0.56</tspan>
+<tspan x="18" y="363">   }</tspan>
+<tspan x="18" y="382">}</tspan>
+<tspan x="18" y="401">}</tspan>
+</text></svg>

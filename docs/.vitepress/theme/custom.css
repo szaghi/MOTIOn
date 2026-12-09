@@ -109,3 +109,23 @@
   outline: 2px solid var(--motion-focus);
   outline-offset: 2px;
 }
+
+/* the gallery of the home page: terminal captures, three per row on wide screens, light or dark */
+.vp-doc .motion-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 24px;
+  margin: 16px 0;
+}
+.vp-doc .motion-gallery figure { margin: 0; }
+.vp-doc .motion-gallery figure p { margin: 0; }
+.vp-doc .motion-gallery img { width: 100%; height: auto; }
+.vp-doc .motion-gallery figcaption p {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--vp-c-text-2);
+}
+.vp-doc .motion-gallery .dark-only { display: none; }
+.dark .vp-doc .motion-gallery .light-only { display: none; }
+.dark .vp-doc .motion-gallery .dark-only { display: block; }

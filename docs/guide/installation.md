@@ -61,6 +61,37 @@ The dependencies are placed under `src/third_party/`:
 | [BeFoR64](https://github.com/szaghi/BeFoR64) | Base64 encoding |
 | [FACE](https://github.com/szaghi/FACE) | ANSI terminal colors |
 
+## As a FoBiS dependency
+
+Declare MOTIOn and its own dependencies (`fobis fetch` is not transitive) in the `fobos` of your project; MPI and a
+parallel HDF5 with the Fortran API are yours:
+
+```ini
+[dependencies]
+deps_dir   = src/third_party
+PENF       = https://github.com/szaghi/PENF :: branch=master
+StringiFor = https://github.com/szaghi/StringiFor :: branch=master
+FoXy       = https://github.com/szaghi/FoXy :: branch=master
+BeFoR64    = https://github.com/szaghi/BeFoR64 :: branch=master
+FACE       = https://github.com/szaghi/FACE :: branch=master
+MOTIOn     = https://github.com/szaghi/MOTIOn :: branch=main
+```
+
+```bash
+fobis fetch            # fetch and build the dependencies
+fobis fetch --update   # update the fetched ones (git fetch and checkout again), then build
+```
+
+## As an fpm dependency
+
+```toml
+[dependencies]
+MOTIOn = { git = "https://github.com/szaghi/MOTIOn", branch = "main" }
+```
+
+MOTIOn's `fpm.toml` asks fpm for the `mpi` and `hdf5` metapackages: a parallel HDF5 that pkg-config finds as
+`hdf5_fortran`.
+
 ## Build with FoBiS.py
 
 [FoBiS.py](https://github.com/szaghi/FoBiS) is the build system. Install it with pip if not already present:
