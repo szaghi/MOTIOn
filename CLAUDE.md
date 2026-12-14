@@ -51,6 +51,9 @@ container `ghcr.io/szaghi/fortran-toolchains:gnu-16.2` (gfortran 16.2, Open MPI 
 `[scaffold] toolchain_image` in `fobos`; there `apt_packages` is not installed (Open MPI comes from the image), and the
 modes still link the bundled `lib/hdf5/1.14.6/gnu/14.2.0` (its gfortran 14.2 `.mod` files and static libraries work
 with gfortran 16.2 and Open MPI 5.0.11). `install.yml` and `release.yml` run on the bare runner.
+`matrix.yml` (`matrix = linux-lfortran`) runs `scripts/ci/matrix.sh` with LFortran (mode `tests-lfortran`) in the
+`lfortran-0.69` image, whose Open MPI and parallel HDF5 (`/opt/hdf5`, the template's `libs`) are built with LFortran:
+blocking like any other compiler.
 
 ## Dependencies
 

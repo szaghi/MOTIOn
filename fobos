@@ -19,6 +19,7 @@ StringiFor = https://github.com/szaghi/StringiFor
 modes = shared-gnu static-gnu tests-gnu
         shared-gnu-debug static-gnu-debug tests-gnu-debug
         tests-nvf tests-nvf-debug
+        static-lfortran tests-lfortran
 
 [common-variables]
 $CSHARED_GNU   = -c -fPIC -frealloc-lhs
@@ -33,6 +34,8 @@ $DEBUG_GNU     = -Og -g3 -Warray-bounds -Wcharacter-truncation -Wline-truncation
 $DEBUG_INT     = -O0 -debug all -check all -warn all -extend-source 132 -traceback -gen-interfaces#-fpe-all=0 -fp-stack-check -fstack-protector-all -ftrapuv -no-ftz -std08
 $DEBUG_IBM     = -qcheck=all -qdbg=level=9
 $DEBUG_NVF     = -C -gopt -Mbounds -traceback
+# LFortran does not preprocess .F90 by itself (--cpp) and reallocates on assignment only with --realloc-lhs-arrays
+$CSTATIC_LF    = -c --cpp --realloc-lhs-arrays
 $OPTIMIZE      = -O2
 $HDF5_NVF_25_3 = lib/hdf5/1.14.6/nvf/25.3
 $HDF5_GNU_14_2 = lib/hdf5/1.14.6/gnu/14.2.0
@@ -81,6 +84,17 @@ build_dir = ./exe/
 
 [tests-nvf]
 template  = template-static-nvf
+build_dir = ./exe/
+
+[static-lfortran]
+template  = template-static-lfortran
+target    = src/lib/motion.F90
+build_dir = ./static/
+output    = libmotion.a
+mklib     = static
+
+[tests-lfortran]
+template  = template-static-lfortran
 build_dir = ./exe/
 
 [tests-nvf-debug]
@@ -142,6 +156,19 @@ libs     = $HDF5_GNU_14_2/lib/libhdf5_fortran.a $HDF5_GNU_14_2/lib/libhdf5_f90cs
 ext_libs = z
 lib_dir  = $HDF5_GNU_14_2/lib
 include  = $HDF5_GNU_14_2/include
+
+# the HDF5 of the lfortran image (/opt/hdf5: parallel, Fortran, built with its LFortran mpifort), not the bundled
+# gfortran or nvfortran builds of lib/hdf5: .mod files are the compiler's own
+[template-static-lfortran]
+template = template-base
+compiler = lfortran
+cflags   = $CSTATIC_LF $OPTIMIZE
+lflags   = $OPTIMIZE
+preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P
+libs     = /opt/hdf5/lib/libhdf5_fortran.a /opt/hdf5/lib/libhdf5_f90cstub.a /opt/hdf5/lib/libhdf5.a
+ext_libs = z
+lib_dir  = /opt/hdf5/lib
+include  = /opt/hdf5/include
 
 [template-static-nvf]
 template = template-base
@@ -206,3 +233,6 @@ rule_3 = rm -f *.gcov
 apt_packages    = libopenmpi-dev openmpi-bin libhdf5-openmpi-dev
 toolchain       = linux-gnu
 fpm             = true
+# LFortran, by the Matrix workflow (scripts/ci/matrix.sh; the LFortran CI of the ecosystem, ~/fortran/lfortran-ci.md),
+# in the full image: Open MPI and a parallel HDF5 with Fortran built with LFortran (/opt/openmpi, /opt/hdf5)
+matrix          = linux-lfortran
