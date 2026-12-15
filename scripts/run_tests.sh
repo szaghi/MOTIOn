@@ -19,9 +19,9 @@
 #                     as a regression (XPASS, counted as failure).
 #   exe/*          — regular test. MUST exit 0 and, if the project has a
 #                     `<name>.result` file for it (as the doctests extracted by
-#                     `fobis doctests` have), MUST print that result: output and
-#                     result are compared with leading and trailing white space
-#                     removed, as `fobis doctests` does.
+#                     `fobis doctests` have), its standard output must match
+#                     it after trimming leading and trailing white space.
+#                     Standard error is printed when a test fails.
 #
 # Output labels (autotools convention):
 #   PASS   regular test passed
@@ -58,8 +58,9 @@ trim() {
 
 pass=0; fail=0
 tmpout=$(mktemp)
+tmperr=$(mktemp)
 results=$(mktemp)
-trap 'rm -f "$tmpout" "$results"' EXIT
+trap 'rm -f "$tmpout" "$tmperr" "$results"' EXIT
 
 # The expected results of the project: every <name>.result outside the build directory.
 find . -path ./exe -prune -o -type f -name '*.result' -print > "$results"
@@ -79,7 +80,7 @@ for exe in exe/*; do
   (
     [[ -z "$VMEM" ]] || ulimit -v "$VMEM"
     "${runner[@]}" "$exe"
-  ) > "$tmpout" 2>&1
+  ) > "$tmpout" 2> "$tmperr"
   rc=$?
 
   if [[ "$name" == *_xfail_* ]]; then
@@ -110,7 +111,7 @@ for exe in exe/*; do
       pass=$((pass + 1))
     else
       printf "  ${RED}FAIL${RESET}  %s ${BOLD}(%s)${RESET}\n" "$name" "$reason"
-      sed 's/^/       /' "$tmpout"
+      sed 's/^/       /' "$tmpout" "$tmperr"
       fail=$((fail + 1))
     fi
   fi
