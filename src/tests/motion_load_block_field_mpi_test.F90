@@ -12,7 +12,7 @@ integer(I8P), parameter :: step = 9007199254740993_I8P
 character(*), parameter :: xdmf_name = 'motion_load_block_field_mpi_test.xdmf'
 character(48) :: hdf5_name
 character(:), allocatable :: xml
-integer(I4P) :: ierr, rank, i, xml_size, tag_start, tag_end
+integer(I4P) :: ierr, rank, i, j, k, xml_size, tag_start, tag_end
 integer(I8P) :: read_step
 real(R8P) :: pressure(2,3,4), read_pressure(2,3,4)
 integer(I4P) :: vector(3,2,3,4), read_vector(3,2,3,4)
@@ -23,6 +23,7 @@ call MPI_COMM_RANK(MPI_COMM_WORLD, rank, ierr)
 write(hdf5_name, '(a,i0,a)') 'motion_load_block_field_mpi_test-', rank, '.h5'
 
 pressure = reshape([(real(i + 100_I4P*rank, R8P)/8.0_R8P, i=1_I4P, 24_I4P)], shape(pressure))
+pressure(1,1,1) = -0.0_R8P
 vector = reshape([(1000_I4P*rank - i, i=1_I4P, 72_I4P)], shape(vector))
 call file%open_file(filename_hdf5=trim(hdf5_name), filename_xdmf=xdmf_name, act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE)
 call file%open_block(block_type=XH5F_PARAMETERS%XH5F_BLOCK_CARTESIAN_UNIFORM, block_name='block_01', nijk=cells, &
@@ -42,7 +43,13 @@ read_vector = 0_I4P
 
 call file%load_block_field(nd=cells, field=read_pressure, xdmf_field_name='pressure')
 if (file%error /= 0_I4P) error stop 'could not load default-named 3D field'
-if (any(transfer(read_pressure, [0_I8P]) /= transfer(pressure, [0_I8P]))) error stop '3D field differs'
+do k = 1_I4P, size(pressure, 3)
+   do j = 1_I4P, size(pressure, 2)
+      do i = 1_I4P, size(pressure, 1)
+         if (transfer(read_pressure(i,j,k), 0_I8P) /= transfer(pressure(i,j,k), 0_I8P)) error stop '3D field differs'
+      enddo
+   enddo
+enddo
 call file%load_block_field(nd=vector_dims, field=read_vector, xdmf_field_name='velocity', hdf5_field_name='block_01-velocity', &
                            field_format=XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF)
 if (file%error /= 0_I4P.or.any(read_vector /= vector)) error stop '4D field differs'
