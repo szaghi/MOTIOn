@@ -4,6 +4,40 @@ All notable changes to this project are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+### Added
+- **build**: Fpm support
+
+- **install**: The one-line installer
+
+
+### Documentation
+- Adopt the Mitsudomoe identity in the Kujaku palette
+
+- **og**: Add the Open Graph card and meta tags of the documentation site
+
+- **fonts**: The family's fonts, IBM Plex Sans and IBM Plex Mono, self-hosted
+
+- **og**: The Open Graph card in the family's fonts
+
+- **landing**: The family's common landing elements
+
+
+### Fixed
+- **ci**: Run install smoke test from the release workflow
+
+- **docs**: Exclude dependency docs and tests from the API scan
+
+- **tests**: Share the blocks out over any number of MPI processes
+
+- **fpm**: Fpm install installs the library
+
+- **xdmf**: Open and close descriptors silently in read-only mode
+
+- **xh5f**: Round trip HDF5 block fields
+
+- **build**: Use compiler-matched HDF5 from the toolchain
+
 ## [0.1.2] — 2026-10-06
 ### Fixed
 - **install**: Make the release smoke test exercise the real build

@@ -93,7 +93,8 @@ Use [`load_block_field`](api-reference.md#load-block-field) to read HDF5-backed 
 | Compiler | Status |
 |----------|--------|
 | GNU gfortran ≥ 14.2.0 | Supported |
-| NVIDIA nvfortran 25.3 | Supported |
+| NVIDIA nvfortran 26.9 | Supported |
+| LFortran 0.69 | CI |
 | Intel Fortran | Not tested |
 | IBM XL Fortran | Not tested |
 

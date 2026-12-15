@@ -11,46 +11,22 @@
 # (light and dark). Running it twice gives the same bytes.
 #
 # Usage: bash scripts/gallery.sh
-#   HDF5_DIR=/path/to/hdf5   the HDF5 to build against (default: the one of the fobos, lib/hdf5/1.14.6/gnu/14.2.0);
-#                            it must be built by the gfortran in PATH, with its MPI; its bin/ gives h5ls and h5dump
+#   HDF5_ROOT=/path/to/hdf5   select the HDF5 built by the gfortran and MPI in PATH.
+#                            Its bin/ supplies h5ls and h5dump.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-hdf5=${HDF5_DIR:-$root/lib/hdf5/1.14.6/gnu/14.2.0}
 gallery=$root/docs/public/gallery
 export CUDA_VISIBLE_DEVICES= # the gallery shows CPU runs
-export PATH=$hdf5/bin:$PATH
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
-# the build: the flags of the fobos' tests-gnu mode, the HDF5 of HDF5_DIR, out of the source tree
-exdirs=''
-for dep in BeFoR64 FACE FoXy PENF StringiFor; do
-  for dir in src/tests src/third_party docs; do exdirs+=" $root/src/third_party/$dep/$dir/"; done
-done
-exdirs+=" $root/src/third_party/FoXy/benchmarks/ $root/src/third_party/StringiFor/scripts/"
-libs="$hdf5/lib/libhdf5_fortran.a"
-[[ -f $hdf5/lib/libhdf5_f90cstub.a ]] && libs+=" $hdf5/lib/libhdf5_f90cstub.a" # CMake builds of HDF5 split it out
-libs+=" $hdf5/lib/libhdf5.a"
-cat > "$scratch/fobos" << EOF
-[default]
-compiler     = gnu
-mpi          = True
-src          = $root/src/
-exclude_dirs = $exdirs
-build_dir    = $scratch/exe/
-mod_dir      = mod/
-obj_dir      = obj/
-cflags       = -c -frealloc-lhs -O2
-lflags       = -O2
-preproc      = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P -w
-include      = $hdf5/include
-libs         = $libs
-ext_libs     = z
-target       = $root/src/tests/motion_write_xdmf_file_test.F90
-jobs         = 4
-quiet        = True
-EOF
-(cd "$scratch" && fobis build > build.log 2>&1) || { cat "$scratch/build.log"; exit 1; }
+# Use the standard test mode, with an independent build directory and HDF5 configuration.
+export HDF5_ROOT=${HDF5_ROOT:-${HDF5_DIR:-}}
+if [[ -n "$HDF5_ROOT" ]]; then export PATH="$HDF5_ROOT/bin:$PATH"; fi
+export MOTION_HDF5_CONFIG="$scratch/fobos-hdf5.local"
+bash "$root/scripts/configure-hdf5.sh" "$MOTION_HDF5_CONFIG"
+(cd "$root" && fobis build --mode tests-gnu --build-dir "$scratch/exe" \
+  --target src/tests/motion_write_xdmf_file_test.F90 > "$scratch/build.log" 2>&1) || { cat "$scratch/build.log"; exit 1; }
 mkdir -p "$scratch/run" "$scratch/captures"
 cp "$scratch/exe/motion_write_xdmf_file_test" "$scratch/run/"
 

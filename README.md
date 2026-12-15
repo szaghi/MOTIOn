@@ -37,7 +37,7 @@
 </tr>
 <tr>
 <td><b>🏗️ OOP / TDD designed</b><br><sub>Three layers: <code>file_base_object</code>, the format objects <code>hdf5_file_object</code> and <code>xdmf_file_object</code>, and <code>xh5f_file_object</code> over both; the test writes the same domain through the format objects and through XH5F, and reads a file back. <a href="https://szaghi.github.io/MOTIOn/guide/api-reference">API reference</a></sub></td>
-<td><b>🔓 Free &amp; Open Source</b><br><sub>GPL v3, BSD 2-Clause, BSD 3-Clause or MIT, your choice; built with FoBiS or fpm, against a parallel HDF5 1.14.6 that the repository carries for gfortran and nvfortran. <a href="https://szaghi.github.io/MOTIOn/guide/installation">Installation</a></sub></td>
+<td><b>🔓 Free &amp; Open Source</b><br><sub>GPL v3, BSD 2-Clause, BSD 3-Clause or MIT, your choice; built with FoBiS or fpm against the toolchain's parallel HDF5 with Fortran support. <a href="https://szaghi.github.io/MOTIOn/guide/installation">Installation</a></sub></td>
 </tr>
 </table>
 </div>
@@ -61,7 +61,8 @@
 ```bash
 git clone https://github.com/szaghi/MOTIOn && cd MOTIOn
 fobis fetch                                                   # PENF, StringiFor, FoXy, BeFoR64, FACE
-fobis build --mode static-gnu                                 # static/libmotion.a, against the HDF5 in lib/hdf5/
+fobis rule --ex configure-hdf5                                 # HDF5 of the active compiler and MPI
+fobis build --mode static-gnu                                  # static/libmotion.a
 fobis build --mode tests-gnu && bash scripts/run_tests.sh     # the test programs
 ```
 

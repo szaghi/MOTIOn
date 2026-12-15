@@ -39,36 +39,38 @@ Compiled test executables go to `exe/`, object files to `obj/`, `.mod` files to 
 Tests require MPI. After building with `tests-gnu`:
 
 ```bash
+bash scripts/run_tests.sh --np 2
 mpirun -np 2 ./exe/motion_write_xdmf_file_test
 ```
 
-There is no automated test runner — tests are run manually as MPI executables.
+The runner launches test executables containing `mpi` in their name with MPI. The XDMF writer smoke
+test can also be launched directly with multiple ranks to exercise the metadata gather.
 
 ## CI
 
 `ci.yml` (`fobis rule --ex makecoverage-analysis`: tests on 1 rank, coverage) and the build job of `docs.yml` run in the
 container `ghcr.io/szaghi/fortran-toolchains:gnu-16.2` (gfortran 16.2, Open MPI 5.0.11, FoBiS, formal), set by
-`[scaffold] toolchain_image` in `fobos`; there `apt_packages` is not installed (Open MPI comes from the image), and the
-modes still link the bundled `lib/hdf5/1.14.6/gnu/14.2.0` (its gfortran 14.2 `.mod` files and static libraries work
-with gfortran 16.2 and Open MPI 5.0.11). `install.yml` and `release.yml` run on the bare runner.
+`[scaffold] toolchain` in `fobos`. The image supplies Open MPI and the parallel Fortran HDF5 under `/opt/hdf5`.
+`install.yml` and `release.yml` run on the bare runner. The installer configures HDF5 before building.
 `matrix.yml` (`matrix = linux-lfortran`) runs `scripts/ci/matrix.sh` with LFortran (mode `tests-lfortran`) in the
 `lfortran-0.69` image, whose Open MPI and parallel HDF5 (`/opt/hdf5`, the template's `libs`) are built with LFortran:
 blocking like any other compiler.
 
 ## Dependencies
 
-**External:** HDF5 1.14.6 with Fortran and parallel I/O support. Pre-built libraries are included:
-- `lib/hdf5/1.14.6/gnu/14.2.0/` — for GNU 14.2+
-- `lib/hdf5/1.14.6/nvf/25.3/` — for nvfortran 25.3
+**External:** Parallel HDF5 with Fortran support, built with the active compiler and MPI. FoBiS
+defaults to the toolchain image's HDF5 under `/opt/hdf5`. For another installation, run
+`HDF5_ROOT=/path/to/hdf5 fobis rule --ex configure-hdf5`. Without a prefix, the rule tries
+`hdf5_fortran.pc` and `h5pfc`. fpm resolves its HDF5 metapackage from the current toolchain.
 
-**Internal git submodules** (in `src/third_party/`):
+**Fortran dependencies** (fetched into `src/third_party/`):
 - **PENF** — portable Fortran kind parameters (`R8P`, `R4P`, `I8P`, `I4P`, etc.)
 - **StringiFor** — string handling
 - **FoXy** — XML generation (used for XDMF output)
 - **BeFoR64** — Base64 encoding
 - **FACE** — ANSI terminal colors
 
-To update submodules: `./scripts/update_submodules.sh`
+To fetch or update dependencies, use `fobis fetch` or `fobis fetch --update`.
 
 ## Code Architecture
 
@@ -105,8 +107,9 @@ The standard build uses:
 
 | Compiler     | Status      |
 |-------------|-------------|
-| gfortran 14.2+ | Supported |
-| nvfortran 25.3 | Supported |
+| gfortran 16.2 | CI |
+| nvfortran 26.9 | Supported |
+| LFortran 0.69 | CI |
 | Intel/IBM     | Not tested |
 
 The debug GNU mode uses `-std=f2018 -fimplicit-none -fbacktrace -finit-real=nan` among other strict flags — useful for catching regressions.

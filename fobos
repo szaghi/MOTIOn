@@ -7,6 +7,9 @@ website    = https://szaghi.github.io/MOTIOn
 email      = stefano.zaghi@gmail.it
 authors    = Stefano Zaghi
 
+[include]
+paths = fobos.d/hdf5.fobos ?fobos-hdf5.local ?${MOTION_HDF5_CONFIG}
+
 [dependencies]
 deps_dir   = src/third_party
 BeFoR64    = https://github.com/szaghi/BeFoR64
@@ -18,7 +21,7 @@ StringiFor = https://github.com/szaghi/StringiFor
 [modes]
 modes = shared-gnu static-gnu tests-gnu
         shared-gnu-debug static-gnu-debug tests-gnu-debug
-        tests-nvf tests-nvf-debug
+        static-nvf tests-nvf tests-nvf-debug
         static-lfortran tests-lfortran
 
 [common-variables]
@@ -37,8 +40,6 @@ $DEBUG_NVF     = -C -gopt -Mbounds -traceback
 # LFortran does not preprocess .F90 by itself (--cpp) and reallocates on assignment only with --realloc-lhs-arrays
 $CSTATIC_LF    = -c --cpp --realloc-lhs-arrays
 $OPTIMIZE      = -O2
-$HDF5_NVF_25_3 = lib/hdf5/1.14.6/nvf/25.3
-$HDF5_GNU_14_2 = lib/hdf5/1.14.6/gnu/14.2.0
 $EXDIRS        = BeFoR64/src/tests/ BeFoR64/src/third_party/ BeFoR64/docs/
                  FACE/src/tests/ FACE/src/third_party/ FACE/docs/
                  FoXy/src/tests/ FoXy/src/third_party/ FoXy/docs/ FoXy/benchmarks/
@@ -86,6 +87,13 @@ build_dir = ./exe/
 template  = template-static-nvf
 build_dir = ./exe/
 
+[static-nvf]
+template  = template-static-nvf
+target    = src/lib/motion.F90
+build_dir = ./static/
+output    = libmotion.a
+mklib     = static
+
 [static-lfortran]
 template  = template-static-lfortran
 target    = src/lib/motion.F90
@@ -112,85 +120,67 @@ colors       = True
 quiet        = False
 log          = True
 jobs         = 4
+include      = $MOTION_HDF5_INCLUDE
+lib_dir      = $MOTION_HDF5_LIB_DIR
+libs         = $MOTION_HDF5_LIBS
+ext_libs     = $MOTION_HDF5_EXT_LIBS
 
 [template-shared-gnu]
 template = template-base
 compiler = gnu
-cflags   = $CSHARED_GNU $OPTIMIZE
-lflags   = $LSHARED $OPTIMIZE
+cflags   = $CSHARED_GNU $OPTIMIZE $MOTION_HDF5_CFLAGS
+lflags   = $LSHARED $OPTIMIZE $MOTION_HDF5_LFLAGS
 preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P -w
-libs     = $HDF5_GNU_14_2/lib/libhdf5_fortran.a $HDF5_GNU_14_2/lib/libhdf5_f90cstub.a $HDF5_GNU_14_2/lib/libhdf5.a
-ext_libs = z
-lib_dir  = $HDF5_GNU_14_2/lib
-include  = $HDF5_GNU_14_2/include
 
 [template-static-gnu]
 template = template-base
 compiler = gnu
-cflags   = $CSTATIC_GNU $OPTIMIZE
-lflags   = $OPTIMIZE
+cflags   = $CSTATIC_GNU $OPTIMIZE $MOTION_HDF5_CFLAGS
+lflags   = $OPTIMIZE $MOTION_HDF5_LFLAGS
 preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P -w
-libs     = $HDF5_GNU_14_2/lib/libhdf5_fortran.a $HDF5_GNU_14_2/lib/libhdf5_f90cstub.a $HDF5_GNU_14_2/lib/libhdf5.a
-ext_libs = z
-lib_dir  = $HDF5_GNU_14_2/lib
-include  = $HDF5_GNU_14_2/include
 
 [template-shared-gnu-debug]
 template = template-base
 compiler = gnu
-cflags   = $CSHARED_GNU $DEBUG_GNU
-lflags   = $LSHARED $DEBUG_GNU
+cflags   = $CSHARED_GNU $DEBUG_GNU $MOTION_HDF5_CFLAGS
+lflags   = $LSHARED $DEBUG_GNU $MOTION_HDF5_LFLAGS
 preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P -w
-libs     = $HDF5_GNU_14_2/lib/libhdf5_fortran.a $HDF5_GNU_14_2/lib/libhdf5_f90cstub.a $HDF5_GNU_14_2/lib/libhdf5.a
-ext_libs = z
-lib_dir  = $HDF5_GNU_14_2/lib
-include  = $HDF5_GNU_14_2/include
 
 [template-static-gnu-debug]
 template = template-base
 compiler = gnu
-cflags   = $CSTATIC_GNU $DEBUG_GNU
-lflags   = $DEBUG_GNU
+cflags   = $CSTATIC_GNU $DEBUG_GNU $MOTION_HDF5_CFLAGS
+lflags   = $DEBUG_GNU $MOTION_HDF5_LFLAGS
 preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P -w
-libs     = $HDF5_GNU_14_2/lib/libhdf5_fortran.a $HDF5_GNU_14_2/lib/libhdf5_f90cstub.a $HDF5_GNU_14_2/lib/libhdf5.a
-ext_libs = z
-lib_dir  = $HDF5_GNU_14_2/lib
-include  = $HDF5_GNU_14_2/include
 
-# the HDF5 of the lfortran image (/opt/hdf5: parallel, Fortran, built with its LFortran mpifort), not the bundled
-# gfortran or nvfortran builds of lib/hdf5: .mod files are the compiler's own
 [template-static-lfortran]
 template = template-base
 compiler = lfortran
-cflags   = $CSTATIC_LF $OPTIMIZE
-lflags   = $OPTIMIZE
+cflags   = $CSTATIC_LF $OPTIMIZE $MOTION_HDF5_CFLAGS
+lflags   = $OPTIMIZE $MOTION_HDF5_LFLAGS
 preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P
-libs     = /opt/hdf5/lib/libhdf5_fortran.a /opt/hdf5/lib/libhdf5_f90cstub.a /opt/hdf5/lib/libhdf5.a
-ext_libs = z
-lib_dir  = /opt/hdf5/lib
-include  = /opt/hdf5/include
 
 [template-static-nvf]
 template = template-base
 compiler = nvfortran
-cflags   = $CSTATIC_NVF -fast
-lflags   = -fast
+cflags   = $CSTATIC_NVF -fast $MOTION_HDF5_CFLAGS
+lflags   = -fast $MOTION_HDF5_LFLAGS
 preproc  = -w
-libs     = $HDF5_NVF_25_3/lib/libhdf5_fortran.a $HDF5_NVF_25_3/lib/libhdf5_f90cstub.a $HDF5_NVF_25_3/lib/libhdf5.a
-ext_libs = z
-lib_dir  = $HDF5_NVF_25_3/lib
-include  = $HDF5_NVF_25_3/include
 
 [template-static-nvf-debug]
 template = template-base
 compiler = nvfortran
-cflags   = $CSTATIC_NVF $DEBUG_NVF
-lflags   = $DEBUG_NVF
+cflags   = $CSTATIC_NVF $DEBUG_NVF $MOTION_HDF5_CFLAGS
+lflags   = $DEBUG_NVF $MOTION_HDF5_LFLAGS
 preproc  = -w
-libs     = $HDF5_NVF_25_3/lib/libhdf5_fortran.a $HDF5_NVF_25_3/lib/libhdf5_f90cstub.a $HDF5_NVF_25_3/lib/libhdf5.a
-ext_libs = z
-lib_dir  = $HDF5_NVF_25_3/lib
-include  = $HDF5_NVF_25_3/include
+
+[rule-configure-hdf5]
+help = Resolve the toolchain's HDF5 Fortran modules and libraries
+rule = bash scripts/configure-hdf5.sh
+
+[installer]
+pre = configure-hdf5
+apt = pkg-config libopenmpi-dev openmpi-bin libhdf5-openmpi-dev
 
 [rule-makedoc]
 help   = Build documentation with formal + VitePress

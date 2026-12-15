@@ -6,14 +6,16 @@ title: Installation
 
 ## Prerequisites
 
-| Requirement | Minimum version |
+| Requirement | Version |
 |-------------|----------------|
-| GNU gfortran | 14.2.0 |
-| NVIDIA nvfortran | 25.3 |
+| GNU gfortran | 16.2.0 (CI) |
+| NVIDIA nvfortran | 26.9 (tested) |
 | MPI implementation | any standard |
-| HDF5 (Fortran + parallel) | 1.14.6 |
+| HDF5 (Fortran + parallel) | 2.3.0 in CI, 1.10.10 in the Ubuntu 24.04 installer test |
 
-Pre-built HDF5 1.14.6 libraries are included in the repository under `lib/hdf5/1.14.6/`, so no separate HDF5 build is required for the default GNU and NVIDIA toolchains.
+Use HDF5 built with the same Fortran compiler and MPI as MOTIOn. The full
+[`fortran-toolchains` images](https://szaghi.github.io/fortran-toolchains/reference/images) provide it under
+`/opt/hdf5`. On other systems, select the HDF5 installation as described below.
 
 ## One-line install
 
@@ -25,13 +27,16 @@ It installs the latest release into `~/.local` with the build system you choose 
 (`--build fobis|fpm`: a menu asks when you do not say), one install per compiler (`lib/motion/<compiler>-<version>/`,
 `include/motion/<compiler>-<version>/`), and makes it usable through pkg-config (`motion`, with
 `PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig`). The release carries the Fortran dependencies (PENF, StringiFor, FoXy,
-BeFoR64, FACE); MPI and a parallel HDF5 with the Fortran API are yours: the fobis build compiles against the HDF5 under
-`lib/hdf5/`, the fpm build against the one pkg-config finds (`hdf5_fortran`). Build your program with the MPI wrapper
-and both packages:
+BeFoR64, FACE). The FoBiS installer discovers the toolchain's HDF5 through `HDF5_ROOT`, `hdf5_fortran.pc`,
+or the parallel HDF5 wrapper `h5pfc`. For fpm with a custom HDF5, put its pkg-config directory on
+`PKG_CONFIG_PATH` before installing. Use the same HDF5 when linking your program:
 
 ```bash
-mpifort my_program.F90 $(pkg-config --cflags --libs motion hdf5_fortran) -o my_program
+mpifort my_program.F90 $(pkg-config --static --cflags --libs motion hdf5_fortran) -o my_program
 ```
+
+On Debian or Ubuntu systems where the HDF5 Fortran flags come from the wrapper, use
+`h5pfc -shlib my_program.F90 $(pkg-config --cflags --libs motion) -o my_program`.
 
 Pass options after `bash -s --`, e.g. `... | bash -s -- --build fpm --prefix /opt/motion`; `--help` lists them all,
 `--uninstall` removes the install. The installer is FoBiS's
@@ -94,6 +99,16 @@ MOTIOn's `fpm.toml` asks fpm for the `mpi` and `hdf5` metapackages: a parallel H
 
 ## Build with FoBiS.py
 
+The toolchain images already match the FoBiS defaults. Elsewhere, load the compiler and MPI wrapper, then run:
+
+```bash
+fobis rule --ex configure-hdf5
+```
+
+Set `HDF5_ROOT` to select an installation explicitly. With no prefix, discovery uses `hdf5_fortran.pc`
+from `PKG_CONFIG_PATH` or `h5pfc` from `PATH`. The command saves the flags in `fobos-hdf5.local`.
+Regenerate it and start from a clean build directory when changing compiler or HDF5.
+
 [FoBiS.py](https://github.com/szaghi/FoBiS) is the build system. Install it with pip if not already present:
 
 ```bash
@@ -136,10 +151,10 @@ FoBiS.py build -mode tests-gnu-debug
 # Build tests (NVIDIA Fortran, release)
 FoBiS.py build -mode tests-nvf
 
-# Run all tests (serial)
-./scripts/run_tests.sh
+# Run MPI tests on one rank and run the other tests directly
+./scripts/run_tests.sh --np 1
 
-# Run all tests via MPI with N ranks
+# Run the MPI tests on two ranks
 ./scripts/run_tests.sh --np 2
 ```
 
@@ -147,7 +162,7 @@ Compiled test executables are placed in `./exe/`.
 
 ### NVIDIA Fortran
 
-Switch to the `nvf` modes, which use the pre-built HDF5 under `lib/hdf5/1.14.6/nvf/25.3/`:
+Use HDF5 built with nvfortran and the corresponding MPI wrapper, then select an `nvf` mode:
 
 ```bash
 FoBiS.py build -mode tests-nvf

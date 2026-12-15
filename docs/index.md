@@ -93,7 +93,7 @@ features:
       width: 44
       height: 44
     title: Free & Open Source
-    details: GPL v3, BSD 2-Clause, BSD 3-Clause or MIT, your choice; built with FoBiS or fpm, against a parallel HDF5 1.14.6 that the repository carries for gfortran and nvfortran.
+    details: GPL v3, BSD 2-Clause, BSD 3-Clause or MIT, your choice. Build with FoBiS or fpm against the toolchain's parallel HDF5 with Fortran support.
     link: /guide/installation
     linkText: Installation
 ---
