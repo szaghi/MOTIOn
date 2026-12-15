@@ -118,6 +118,7 @@ type, extends(file_base_object) :: xdmf_file_object
    integer(I4P)   :: xml=0_I4P        !< XML Logical unit.
    type(xml_tag)  :: tag              !< XML tags handler.
    logical        :: is_async=.false. !< Asyncronous saving.
+   logical, private :: is_readonly=.false. !< Opened for reading.
    character(:), allocatable :: async_tags           !< Asyncronous tags data, only `1:async_tags_len` is meaningful.
    integer(I8P)              :: async_tags_len=0_I8P !< Asyncronous tags data length, bytes used in `async_tags`.
    type(xml_file) :: dom              !< XMDF file parsed as linearized DOM.
@@ -179,11 +180,13 @@ contains
    subroutine close_file(self)
    !< Close XDMF file.
    class(xdmf_file_object), intent(inout) :: self !< File handler.
+   integer(I4P) :: close_error
 
-   if (.not.self%is_async) then
-      call self%write_end_tag(name='Xdmf')
-      close(unit=self%xml, iostat=self%error)
-   endif
+   if (self%is_async.or.self%xml==0_I4P) return
+   if (.not.self%is_readonly) call self%write_end_tag(name='Xdmf')
+   close(unit=self%xml, iostat=close_error)
+   self%xml = 0_I4P
+   if (self%error==0_I4P) self%error = close_error
    endsubroutine close_file
 
    subroutine open_file(self, filename, act)
@@ -203,6 +206,7 @@ contains
    self%async_tags = ''
    self%async_tags_len = 0_I8P
    self%filename = trim(adjustl(filename))
+   self%is_readonly = act_==FILE_PARAMETERS%FILE_ACTION_READONLY
    if (self%myrank/=0_I4P) self%is_async = .true.
    if (.not.self%is_async) then
       ! open file
@@ -210,6 +214,7 @@ contains
       case(FILE_PARAMETERS%FILE_ACTION_READONLY)
          ! open file in readonly, exit fail if it does not exist
          call self%parse_file(filename=self%filename%chars())
+         if (self%error/=0_I4P) return
          open(newunit=self%xml,           &
               file=self%filename%chars(), &
               form='UNFORMATTED',         &
@@ -241,19 +246,15 @@ contains
          stop
       endselect
    endif
-   call self%write_header_tag
+   if (.not.self%is_readonly.and.self%error==0_I4P) call self%write_header_tag
    endsubroutine open_file
 
    subroutine parse_file(self, filename)
    !< Parse XDMF file.
    class(xdmf_file_object), intent(inout) :: self     !< File handler.
    character(*),            intent(in)    :: filename !< File name.
-   type(xml_file)                         :: xml      !< XML file handler.
-   ! character(:), allocatable              :: raw      !< Raw XDMF content.
-   ! integer(I4P)                           :: t        !< Counter.
 
-   call xml%parse(filename=filename)
-   print*, 'cazzo '//xml%stringify(linearize=.true.)
+   call self%dom%parse(filename=filename, iostat=self%error)
    endsubroutine parse_file
 
    ! XDMF tag methods
@@ -419,6 +420,7 @@ contains
    !< Close `Domain` tag.
    class(xdmf_file_object), intent(inout) :: self !< File handler.
 
+   if (self%is_readonly) return
    if (.not.self%is_async) then
       call self%write_end_tag(name='Domain')
    else
@@ -431,6 +433,7 @@ contains
    !< Open `Domain` tag.
    class(xdmf_file_object), intent(inout) :: self !< File handler.
 
+   if (self%is_readonly) return
    if (.not.self%is_async) then
       call self%write_start_tag(name='Domain')
    else

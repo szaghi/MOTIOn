@@ -44,3 +44,8 @@ main = "motion_write_xdmf_file_test.F90"
 [fortran]
 implicit-external = true
 implicit-typing = true
+
+[[test]]
+name = "motion_readonly_xdmf_mpi_test"
+source-dir = "src/tests"
+main = "motion_readonly_xdmf_mpi_test.F90"

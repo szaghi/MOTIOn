@@ -62,7 +62,7 @@ capture() { # capture ID COMMAND...: each command as typed, then what it prints,
     (cd "$scratch/run" && bash -o pipefail -c "$command" 2>> "$scratch/stderr.log")
   done > "$scratch/captures/$id.txt"
 }
-capture run 'mpirun -np 2 ./motion_write_xdmf_file_test | tail -n 1' \
+capture run 'mpirun -np 2 ./motion_write_xdmf_file_test' \
             'ls *curvilinear*'
 capture datasets 'h5ls *curvilinear*_00.h5 | grep -c Dataset' \
                  'h5ls *curvilinear*_00.h5 | grep block_01-velocity' \
