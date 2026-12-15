@@ -6,11 +6,14 @@
    VARTYPE(KKP),            intent(inout) :: dset      !< Dataset.
    integer(HID_T)                         :: dset_id   !< Dataset identifier.
    VARTYPE(KKP)                           :: dset_(1)  !< Dataset, local var.
+   integer(I4P)                          :: close_error
 
    call h5dopen_f(self%hdf5, trim(adjustl(dset_name)), dset_id, self%error)
+   if (self%error/=0_I4P) return
    call h5dread_f( dset_id, H5T_KKP, dset_, [1_HSIZE_T], self%error)
-   dset = dset_(1)
-   call h5dclose_f(dset_id, self%error)
+   if (self%error==0_I4P) dset = dset_(1)
+   call h5dclose_f(dset_id, close_error)
+   if (self%error==0_I4P) self%error = close_error
    endsubroutine LOAD_DATASET_KKP_0D
  
    subroutine LOAD_DATASET_KKP_1D(self, dset_name, nd, dset)
@@ -46,10 +49,13 @@
    integer(HSIZE_T),        intent(in)    :: nd(:)       !< Dataspace datasets dimensions.
    VARTYPE(KKP),            intent(inout) :: dset(:,:,:) !< Dataset.
    integer(HID_T)                         :: dset_id     !< Dataset identifier.
+   integer(I4P)                          :: close_error
 
    call h5dopen_f(self%hdf5, trim(adjustl(dset_name)), dset_id, self%error)
+   if (self%error/=0_I4P) return
    call h5dread_f( dset_id, H5T_KKP, dset, nd, self%error)
-   call h5dclose_f(dset_id, self%error)
+   call h5dclose_f(dset_id, close_error)
+   if (self%error==0_I4P) self%error = close_error
    endsubroutine LOAD_DATASET_KKP_3D
  
    subroutine LOAD_DATASET_KKP_4D(self, dset_name, nd, dset)
@@ -59,10 +65,13 @@
    integer(HSIZE_T),        intent(in)    :: nd(:)         !< Dataspace datasets dimensions.
    VARTYPE(KKP),            intent(inout) :: dset(:,:,:,:) !< Dataset.
    integer(HID_T)                         :: dset_id       !< Dataset identifier.
+   integer(I4P)                          :: close_error
 
    call h5dopen_f(self%hdf5, trim(adjustl(dset_name)), dset_id, self%error)
+   if (self%error/=0_I4P) return
    call h5dread_f( dset_id, H5T_KKP, dset, nd, self%error)
-   call h5dclose_f(dset_id, self%error)
+   call h5dclose_f(dset_id, close_error)
+   if (self%error==0_I4P) self%error = close_error
    endsubroutine LOAD_DATASET_KKP_4D
  
    subroutine LOAD_DATASET_KKP_5D(self, dset_name, nd, dset)

@@ -100,7 +100,13 @@ call xh5f%save_block_field(xdmf_field_name='velocity', nd=[3_HSIZE_T,ni,nj,nk], 
 
 ### `load_block_field`
 
-Mirror of `save_block_field` for reading. Same overloads.
+Loads an HDF5-backed scalar, 3-D field, or 4-D field into caller-provided storage. Pass
+`hdf5_field_name` when the writer supplied a custom dataset name, or pass `xdmf_field_name` to
+use the field name as the dataset name. An explicit HDF5 name takes precedence.
+
+`field_format` defaults to `XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF`. The handler's
+`error` is zero on success and nonzero for an unsupported format, a missing dataset name, or an HDF5
+read failure. See [Reading back XH5F fields](usage.md#reading-back-xh5f-fields) for an example.
 
 ---
 

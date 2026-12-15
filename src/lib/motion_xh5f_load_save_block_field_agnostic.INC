@@ -1,64 +1,49 @@
    !< MOTIOn, XH5F load/save block field agnostic impementation
-   subroutine LOAD_BLOCK_FIELD_KKP_0D(self, field, xdmf_field_name, hdf5_field_name)
+   subroutine LOAD_BLOCK_FIELD_KKP_0D(self, field, xdmf_field_name, hdf5_field_name, field_format)
    !< Load field in block, kind KKP, rank 0D.
    class(xh5f_file_object), intent(inout)        :: self            !< File handler.
    VARTYPE(KKP),            intent(inout)        :: field           !< Field.
    character(*),            intent(in), optional :: xdmf_field_name !< Field name in XDMF file.
    character(*),            intent(in), optional :: hdf5_field_name !< Field name in HDF5 file.
-   character(:), allocatable                     :: field_format    !< Field format, local var.
-   character(:), allocatable                     :: field_name      !< Field name.
+   character(*),            intent(in), optional :: field_format     !< Field format, defaults to HDF.
+   character(:), allocatable                     :: dataset_name     !< Resolved HDF5 dataset name.
 
-   select case(field_format)
-   case(XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF)
-      call self%hdf5%load_dataset(dset_name=field_name, dset=field)
-   case(XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_XML)
-   case default
-      write(stderr, '(A)') 'error: load block field error, field_format "'//field_format//'" unknown'
-      call MPI_FINALIZE(self%error)
-      stop
-   endselect
+   call resolve_load_dataset(self, xdmf_field_name, hdf5_field_name, field_format, dataset_name)
+   if (self%error/=0_I4P) return
+   call self%hdf5%load_dataset(dset_name=dataset_name, dset=field)
+   self%error = self%hdf5%error
    endsubroutine LOAD_BLOCK_FIELD_KKP_0D 
  
-   subroutine LOAD_BLOCK_FIELD_KKP_3D(self, nd, field, xdmf_field_name, hdf5_field_name)
+   subroutine LOAD_BLOCK_FIELD_KKP_3D(self, nd, field, xdmf_field_name, hdf5_field_name, field_format)
    !< Load field in block, kind KKP, rank 3D.
    class(xh5f_file_object), intent(inout)        :: self            !< File handler.
    integer(HSIZE_T),        intent(in)           :: nd(:)           !< Dataspace datasets dimensions.
    VARTYPE(KKP),            intent(inout)        :: field(:,:,:)    !< Field.
    character(*),            intent(in), optional :: xdmf_field_name !< Field name in XDMF file.
    character(*),            intent(in), optional :: hdf5_field_name !< Field name in HDF5 file.
-   character(:), allocatable                     :: field_format    !< Field format, local var.
-   character(:), allocatable                     :: field_name      !< Field name.
+   character(*),            intent(in), optional :: field_format     !< Field format, defaults to HDF.
+   character(:), allocatable                     :: dataset_name     !< Resolved HDF5 dataset name.
 
-   select case(field_format)
-   case(XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF)
-      call self%hdf5%load_dataset(dset_name=field_name, nd=nd, dset=field)
-   case(XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_XML)
-   case default
-      write(stderr, '(A)') 'error: load block field error, field_format "'//field_format//'" unknown'
-      call MPI_FINALIZE(self%error)
-      stop
-   endselect
+   call resolve_load_dataset(self, xdmf_field_name, hdf5_field_name, field_format, dataset_name)
+   if (self%error/=0_I4P) return
+   call self%hdf5%load_dataset(dset_name=dataset_name, nd=nd, dset=field)
+   self%error = self%hdf5%error
    endsubroutine LOAD_BLOCK_FIELD_KKP_3D 
 
-   subroutine LOAD_BLOCK_FIELD_KKP_4D(self, nd, field, xdmf_field_name, hdf5_field_name)
+   subroutine LOAD_BLOCK_FIELD_KKP_4D(self, nd, field, xdmf_field_name, hdf5_field_name, field_format)
    !< Load field in block, kind KKP, rank 4D.
    class(xh5f_file_object), intent(inout)        :: self            !< File handler.
    integer(HSIZE_T),        intent(in)           :: nd(:)           !< Dataspace datasets dimensions.
    VARTYPE(KKP),            intent(inout)        :: field(:,:,:,:)  !< Field.
    character(*),            intent(in), optional :: xdmf_field_name !< Field name in XDMF file.
    character(*),            intent(in), optional :: hdf5_field_name !< Field name in HDF5 file.
-   character(:), allocatable                     :: field_format    !< Field format, local var.
-   character(:), allocatable                     :: field_name      !< Field name.
+   character(*),            intent(in), optional :: field_format     !< Field format, defaults to HDF.
+   character(:), allocatable                     :: dataset_name     !< Resolved HDF5 dataset name.
 
-   select case(field_format)
-   case(XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF)
-      call self%hdf5%load_dataset(dset_name=field_name, nd=nd, dset=field)
-   case(XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_XML)
-   case default
-      write(stderr, '(A)') 'error: load block field error, field_format "'//field_format//'" unknown'
-      call MPI_FINALIZE(self%error)
-      stop
-   endselect
+   call resolve_load_dataset(self, xdmf_field_name, hdf5_field_name, field_format, dataset_name)
+   if (self%error/=0_I4P) return
+   call self%hdf5%load_dataset(dset_name=dataset_name, nd=nd, dset=field)
+   self%error = self%hdf5%error
    endsubroutine LOAD_BLOCK_FIELD_KKP_4D
 
    subroutine SAVE_BLOCK_FIELD_KKP_0D(self, xdmf_field_name, field, field_center, field_format, hdf5_field_name)
@@ -90,7 +75,7 @@
                                         number_precision = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_PRECISION_KKP, &
                                         dataitem_content = dataitem_content,                                   &
                                         xdmf_field_name  = xdmf_field_name,                                    &
-                                        field_format     = field_format,                                       &
+                                        field_format     = field_format_,                                       &
                                         field_center     = field_center)
    endsubroutine SAVE_BLOCK_FIELD_KKP_0D
  
@@ -124,7 +109,7 @@
                                         number_precision = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_PRECISION_KKP, &
                                         dataitem_content = dataitem_content,                                   &
                                         xdmf_field_name  = xdmf_field_name,                                    &
-                                        field_format     = field_format,                                       &
+                                        field_format     = field_format_,                                       &
                                         nd               = nd,                                                 &
                                         field_center     = field_center)
    endsubroutine SAVE_BLOCK_FIELD_KKP_3D
@@ -159,7 +144,7 @@
                                         number_precision = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_PRECISION_KKP, &
                                         dataitem_content = dataitem_content,                                   &
                                         xdmf_field_name  = xdmf_field_name,                                    &
-                                        field_format     = field_format,                                       &
+                                        field_format     = field_format_,                                       &
                                         nd               = nd,                                                 &
                                         field_center     = field_center)
    endsubroutine SAVE_BLOCK_FIELD_KKP_4D

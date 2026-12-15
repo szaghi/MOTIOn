@@ -48,6 +48,8 @@ Supported Fortran kinds: `R8P`, `R4P`, `I8P`, `I4P`, `I2P`, `I1P` (via [PENF](ht
 | `XDMF_DATAITEM_NUMBER_FORMAT_HDF` | Data written to HDF5 file, path referenced in XDMF |
 | `XDMF_DATAITEM_NUMBER_FORMAT_XML` | Data inlined in the XDMF file (suitable for small scalars) |
 
+Use [`load_block_field`](api-reference.md#load-block-field) to read HDF5-backed block fields.
+
 ---
 
 ## Low-level API — HDF5

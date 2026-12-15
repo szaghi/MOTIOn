@@ -203,7 +203,34 @@ call xdmf%close_file
 
 ---
 
-## Reading back HDF5 data
+## Reading back XH5F fields
+
+Reopen the HDF5 file written by the current rank. The default action is read-only. You can also pass
+`filename_xdmf` to parse the descriptor on rank 0.
+
+```fortran
+integer(HSIZE_T), parameter :: cells(3) = [2_HSIZE_T, 3_HSIZE_T, 4_HSIZE_T]
+integer(HSIZE_T), parameter :: vector_dims(4) = [3_HSIZE_T, cells]
+real(R8P)    :: pressure(2,3,4)
+integer(I4P) :: velocity(3,2,3,4)
+
+call xh5f%open_file(filename_hdf5=rank_filename)
+
+! The dataset uses the field name when save_block_field was called without an HDF5 name.
+call xh5f%load_block_field(nd=cells, field=pressure, xdmf_field_name='pressure')
+if (xh5f%error /= 0_I4P) error stop 'could not read pressure'
+
+! Use the exact dataset name when the writer supplied hdf5_field_name.
+call xh5f%load_block_field(nd=vector_dims, field=velocity, hdf5_field_name='block_01-velocity')
+if (xh5f%error /= 0_I4P) error stop 'could not read velocity'
+
+call xh5f%close_file()
+```
+
+For scalar fields, omit `nd`. For 4-D fields, the first dimension holds the components.
+Read-back supports HDF5-backed fields.
+
+## Reading back HDF5 datasets
 
 ```fortran
 type(hdf5_file_object)        :: hdf5

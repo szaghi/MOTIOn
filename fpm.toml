@@ -49,3 +49,8 @@ implicit-typing = true
 name = "motion_readonly_xdmf_mpi_test"
 source-dir = "src/tests"
 main = "motion_readonly_xdmf_mpi_test.F90"
+
+[[test]]
+name = "motion_load_block_field_mpi_test"
+source-dir = "src/tests"
+main = "motion_load_block_field_mpi_test.F90"

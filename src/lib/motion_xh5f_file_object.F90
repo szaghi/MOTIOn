@@ -321,6 +321,26 @@ contains
    endsubroutine open_block
 
    ! load/save block field
+   subroutine resolve_load_dataset(self, xdmf_field_name, hdf5_field_name, field_format, dataset_name)
+   !< Resolve the HDF5 dataset name for a block field, or report an invalid request.
+   class(xh5f_file_object), intent(inout) :: self
+   character(*), optional, intent(in) :: xdmf_field_name, hdf5_field_name, field_format
+   character(:), allocatable, intent(out) :: dataset_name
+
+   self%error = -1_I4P
+   if (present(field_format)) then
+      if (trim(adjustl(field_format))/=XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF) return
+   endif
+   if (present(hdf5_field_name)) then
+      dataset_name = trim(adjustl(hdf5_field_name))
+   elseif (present(xdmf_field_name)) then
+      dataset_name = trim(adjustl(xdmf_field_name))
+   else
+      return
+   endif
+   if (len(dataset_name)>0) self%error = 0_I4P
+   endsubroutine resolve_load_dataset
+
    subroutine save_block_field_xdmf_tags(self,number_type,number_precision,dataitem_content, &
                                          xdmf_field_name,field_format,nd,field_center)
    !< Save field in block, only XDMF tags.
