@@ -8,7 +8,6 @@ use motion_xdmf_file_object
 use, intrinsic :: iso_fortran_env, only : stderr=>error_unit
 use penf
 use stringifor
-use hdf5
 use mpi
 
 implicit none
@@ -210,13 +209,13 @@ contains
    class(xh5f_file_object), intent(inout)        :: self           !< File handler.
    character(*),            intent(in)           :: block_type     !< Block type.
    character(*),            intent(in), optional :: block_name     !< Block name.
-   integer(HSIZE_T),        intent(in), optional :: nijk(3)        !< Cells number.
+   integer(I8P),            intent(in), optional :: nijk(3)        !< Cells number.
    real(R8P),               intent(in), optional :: emin(3)        !< Block minimum extents.
    real(R8P),               intent(in), optional :: dxyz(3)        !< Space steps for cartesian unform grid.
    real(R8P),               intent(in), optional :: x(:),y(:),z(:) !< Nodes coordinates for cartesian grid [1:nijk(ijk)+1].
    real(R8P),               intent(in), optional :: nodes(:,:,:,:) !< Nodes coordinates for curvilinear grid [3,nijk+1].
    real(R8P),               intent(in), optional :: time           !< Current time.
-   integer(HSIZE_T), allocatable                 :: nd(:)          !< Dataspece dimensions.
+   integer(I8P), allocatable                     :: nd(:)          !< Dataspece dimensions.
    type(string)                                  :: block_name_    !< Block name, local var.
 
    block_name_ = block_name_%tempname(prefix='block-') ; if (present(block_name)) block_name_ = trim(adjustl(block_name))
@@ -267,9 +266,9 @@ contains
          call MPI_FINALIZE(self%error)
          stop
       endif
-      call self%hdf5%open_dspace(dataspace_type=HDF5_PARAMETERS%HDF5_DATASPACE_TYPE_SIMPLE, nd=[3_HSIZE_T])
-      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-origin', nd=3_HSIZE_T, dset=[emin(3),emin(2),emin(1)])
-      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-dxdydz', nd=3_HSIZE_T, dset=[dxyz(3),dxyz(2),dxyz(1)])
+      call self%hdf5%open_dspace(dataspace_type=HDF5_PARAMETERS%HDF5_DATASPACE_TYPE_SIMPLE, nd=[3_I8P])
+      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-origin', nd=3_I8P, dset=[emin(3),emin(2),emin(1)])
+      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-dxdydz', nd=3_I8P, dset=[dxyz(3),dxyz(2),dxyz(1)])
       call self%hdf5%close_dspace
       if (self%with_xdmf) then
          call self%xdmf%open_grid_tag(grid_name=block_name_%chars())
@@ -296,7 +295,7 @@ contains
          call MPI_FINALIZE(self%error)
          stop
       endif
-      nd = [3_HSIZE_T,nijk(1)+1,nijk(2)+1,nijk(3)+1]
+      nd = [3_I8P,nijk(1)+1,nijk(2)+1,nijk(3)+1]
       call self%hdf5%open_dspace(dataspace_type=HDF5_PARAMETERS%HDF5_DATASPACE_TYPE_SIMPLE, nd=nd)
       call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-nodes', nd=nd, dset=nodes)
       call self%hdf5%close_dspace
@@ -350,7 +349,7 @@ contains
    character(*),              intent(in)           :: xdmf_field_name  !< Field name in XDMF file.
    character(*),              intent(in)           :: dataitem_content !< Field content.
    character(*),              intent(in)           :: field_format     !< Field format, HDF, XML, Binary.
-   integer(HSIZE_T),          intent(in), optional :: nd(:)            !< Dataspace datasets dimensions.
+   integer(I8P),              intent(in), optional :: nd(:)            !< Dataspace datasets dimensions.
    character(*),              intent(in), optional :: field_center     !< Field center (Cell, Node, Grid...).
    character(:), allocatable                       :: field_center_    !< Field center, local var.
    character(:), allocatable                       :: item_dimensions  !< Field dimensions.

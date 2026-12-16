@@ -4,15 +4,14 @@
 #   docs/public/gallery/<name>.svg and <name>-dark.svg    generated here, never edited by hand
 #
 # MOTIOn draws no figures: the gallery shows what it writes. This script builds src/tests/motion_write_xdmf_file_test
-# with fobis (gfortran through the MPI wrapper, on the CPU) against a parallel HDF5 with the Fortran API, runs it on two
+# with fobis (gfortran through the MPI wrapper, on the CPU), runs it on two
 # ranks in a scratch directory and captures, command by command, what the run prints and what the HDF5 tools and grep
 # read back from the files of its curvilinear domain. The outputs are free of timings and dates. Each image is a
 # terminal window of 76 columns and at least 9 lines, rendered by scripts/ansi2svg.py in the documentation's colours
 # (light and dark). Running it twice gives the same bytes.
 #
 # Usage: bash scripts/gallery.sh
-#   HDF5_ROOT=/path/to/hdf5   select the HDF5 built by the gfortran and MPI in PATH.
-#                            Its bin/ supplies h5ls and h5dump.
+#   HDF5_ROOT=/path/to/hdf5   its bin/ supplies h5ls and h5dump, if they are not in PATH.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 gallery=$root/docs/public/gallery
@@ -20,11 +19,9 @@ export CUDA_VISIBLE_DEVICES= # the gallery shows CPU runs
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
-# Use the standard test mode, with an independent build directory and HDF5 configuration.
-export HDF5_ROOT=${HDF5_ROOT:-${HDF5_DIR:-}}
+# Use the standard test mode, with an independent build directory.
+HDF5_ROOT=${HDF5_ROOT:-${HDF5_DIR:-}}
 if [[ -n "$HDF5_ROOT" ]]; then export PATH="$HDF5_ROOT/bin:$PATH"; fi
-export MOTION_HDF5_CONFIG="$scratch/fobos-hdf5.local"
-bash "$root/scripts/configure-hdf5.sh" "$MOTION_HDF5_CONFIG"
 (cd "$root" && fobis build --mode tests-gnu --build-dir "$scratch/exe" \
   --target src/tests/motion_write_xdmf_file_test.F90 > "$scratch/build.log" 2>&1) || { cat "$scratch/build.log"; exit 1; }
 mkdir -p "$scratch/run" "$scratch/captures"

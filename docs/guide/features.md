@@ -62,6 +62,10 @@ Use [`load_block_field`](api-reference.md#load-block-field) to read HDF5-backed 
 - Load datasets with `load_dataset` (same overloads)
 - Introspect: `does_dataset_exist`, `get_dataset_dims`
 
+A dataset has the dimensions of the open dataspace, whatever the shape of the array. Three things are not as with the HDF5 library:
+a file is an HDF5 file once it is closed, and can be read from then on; a dataset is loaded into a variable of its own kind, without conversion;
+an array to load must have as many elements as the dataset.
+
 ---
 
 ## Low-level API — XDMF
@@ -100,7 +104,7 @@ Use [`load_block_field`](api-reference.md#load-block-field) to read HDF5-backed 
 
 ## Design Principles
 
-- **Pure Fortran** — no C extensions beyond the HDF5 Fortran interface
+- **Pure Fortran** — HDF5 files included: they are read and written by [HDFor](https://github.com/szaghi/HDFor), with no HDF5 library
 - **OOP** — all functionality exposed as type-bound procedures
 - **KISS** — the high-level XH5F API intentionally exposes a minimal surface
 - **Agnostic kinds** — the same method names work for all real/integer precisions

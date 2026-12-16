@@ -1,13 +1,12 @@
 !< Round trip an XH5F scalar, a 3D field and a component-first 4D field.
 program motion_load_block_field_mpi_test
-use hdf5, only: HSIZE_T
 use motion, only: FILE_PARAMETERS, XDMF_PARAMETERS, XH5F_PARAMETERS, xh5f_file_object
 use mpi, only: MPI_COMM_WORLD, MPI_COMM_RANK, MPI_FINALIZE, MPI_INIT
 use penf, only: I4P, I8P, R8P
 implicit none
 
-integer(HSIZE_T), parameter :: cells(3) = [2_HSIZE_T, 3_HSIZE_T, 4_HSIZE_T]
-integer(HSIZE_T), parameter :: vector_dims(4) = [3_HSIZE_T, cells]
+integer(I8P), parameter :: cells(3) = [2_I8P, 3_I8P, 4_I8P]
+integer(I8P), parameter :: vector_dims(4) = [3_I8P, cells]
 integer(I8P), parameter :: step = 9007199254740993_I8P
 character(*), parameter :: xdmf_name = 'motion_load_block_field_mpi_test.xdmf'
 character(48) :: hdf5_name

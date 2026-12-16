@@ -50,18 +50,15 @@ test can also be launched directly with multiple ranks to exercise the metadata 
 
 `ci.yml` (`fobis rule --ex makecoverage-analysis`: tests on 1 rank, coverage) and the build job of `docs.yml` run in the
 container `ghcr.io/szaghi/fortran-toolchains:gnu-16.2` (gfortran 16.2, Open MPI 5.0.11, FoBiS, formal), set by
-`[scaffold] toolchain` in `fobos`. The image supplies Open MPI and the parallel Fortran HDF5 under `/opt/hdf5`.
-`install.yml` and `release.yml` run on the bare runner. The installer configures HDF5 before building.
+`[scaffold] toolchain` in `fobos`. The image supplies Open MPI.
+`install.yml` and `release.yml` run on the bare runner.
 `matrix.yml` (`matrix = linux-lfortran`) runs `scripts/ci/matrix.sh` with LFortran (mode `tests-lfortran`) in the
-`lfortran-0.69` image, whose Open MPI and parallel HDF5 (`/opt/hdf5`, the template's `libs`) are built with LFortran:
+`lfortran-0.69` image, whose Open MPI is built with LFortran:
 blocking like any other compiler.
 
 ## Dependencies
 
-**External:** Parallel HDF5 with Fortran support, built with the active compiler and MPI. FoBiS
-defaults to the toolchain image's HDF5 under `/opt/hdf5`. For another installation, run
-`HDF5_ROOT=/path/to/hdf5 fobis rule --ex configure-hdf5`. Without a prefix, the rule tries
-`hdf5_fortran.pc` and `h5pfc`. fpm resolves its HDF5 metapackage from the current toolchain.
+**External:** MPI only. There is no HDF5 library: HDFor reads and writes the HDF5 files.
 
 **Fortran dependencies** (fetched into `src/third_party/`):
 - **PENF** — portable Fortran kind parameters (`R8P`, `R4P`, `I8P`, `I4P`, etc.)
@@ -69,6 +66,7 @@ defaults to the toolchain image's HDF5 under `/opt/hdf5`. For another installati
 - **FoXy** — XML generation (used for XDMF output)
 - **BeFoR64** — Base64 encoding
 - **FACE** — ANSI terminal colors
+- **HDFor** — HDF5 files in pure Fortran, pinned to a tag (its version decides the bytes of the files)
 
 To fetch or update dependencies, use `fobis fetch` or `fobis fetch --update`.
 
@@ -80,7 +78,7 @@ The library is organized in a three-layer hierarchy in `src/lib/`:
 Abstract type `file_base_object` that handles MPI initialization and exposes `mpi_rank`/`mpi_procs`. All file types extend this.
 
 ### Layer 2 — Format-specific objects
-- **`motion_hdf5_file_object.F90`** — Type `hdf5_file_object` + `HDF5_PARAMETERS`. Low-level HDF5 file, dataset, and attribute handling. Maps Fortran kinds (R8P…I1P) to HDF5 native types.
+- **`motion_hdf5_file_object.F90`** — Type `hdf5_file_object` + `HDF5_PARAMETERS`. Low-level HDF5 file and dataset handling, over HDFor's `hdf5_file` (a pointer: copies of a handler share the file). A dataset takes the dimensions of the open dataspace, not of the array. Arrays that are not contiguous are copied before HDFor sees them: nvfortran 26.9 does not pack them.
 - **`motion_xdmf_file_object.F90`** — Type `xdmf_file_object` + `XDMF_PARAMETERS`. XML/XDMF metadata generation via FoXy. Handles grid types, attribute centers, and data item formats.
 
 ### Layer 3 — High-level unified API (`motion_xh5f_file_object.F90`)

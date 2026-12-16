@@ -18,10 +18,10 @@ macros = ["_ASCII_SUPPORTED", "_UCS4_SUPPORTED", "PENF_R16P"]
 
 [dependencies]
 mpi = "*"
-hdf5 = "*"
 BeFoR64 = { git = "https://github.com/szaghi/BeFoR64" }
 FACE = { git = "https://github.com/szaghi/FACE" }
 FoXy = { git = "https://github.com/szaghi/FoXy" }
+HDFor = { git = "https://github.com/szaghi/HDFor", tag = "v0.1.1" }
 PENF = { git = "https://github.com/szaghi/PENF" }
 StringiFor = { git = "https://github.com/szaghi/StringiFor" }
 
@@ -54,3 +54,8 @@ main = "motion_readonly_xdmf_mpi_test.F90"
 name = "motion_load_block_field_mpi_test"
 source-dir = "src/tests"
 main = "motion_load_block_field_mpi_test.F90"
+
+[[test]]
+name = "motion_hdf5_datasets_mpi_test"
+source-dir = "src/tests"
+main = "motion_hdf5_datasets_mpi_test.F90"

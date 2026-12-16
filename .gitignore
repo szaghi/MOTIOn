@@ -29,7 +29,6 @@ exe/
 wiki/
 get_automatic_changelog.sh
 /build
-/fobos-hdf5.local
 
 # mac
 .DS_Store

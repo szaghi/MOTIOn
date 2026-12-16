@@ -37,7 +37,7 @@
 </tr>
 <tr>
 <td><b>🏗️ OOP / TDD designed</b><br><sub>Three layers: <code>file_base_object</code>, the format objects <code>hdf5_file_object</code> and <code>xdmf_file_object</code>, and <code>xh5f_file_object</code> over both; the test writes the same domain through the format objects and through XH5F, and reads a file back. <a href="https://szaghi.github.io/MOTIOn/guide/api-reference">API reference</a></sub></td>
-<td><b>🔓 Free &amp; Open Source</b><br><sub>GPL v3, BSD 2-Clause, BSD 3-Clause or MIT, your choice; built with FoBiS or fpm against the toolchain's parallel HDF5 with Fortran support. <a href="https://szaghi.github.io/MOTIOn/guide/installation">Installation</a></sub></td>
+<td><b>🔓 Free &amp; Open Source</b><br><sub>GPL v3, BSD 2-Clause, BSD 3-Clause or MIT, your choice; built with FoBiS or fpm with no HDF5 library to install. <a href="https://szaghi.github.io/MOTIOn/guide/installation">Installation</a></sub></td>
 </tr>
 </table>
 </div>
@@ -60,8 +60,7 @@
 
 ```bash
 git clone https://github.com/szaghi/MOTIOn && cd MOTIOn
-fobis fetch                                                   # PENF, StringiFor, FoXy, BeFoR64, FACE
-fobis rule --ex configure-hdf5                                 # HDF5 of the active compiler and MPI
+fobis fetch                                                   # PENF, StringiFor, FoXy, BeFoR64, FACE, HDFor
 fobis build --mode static-gnu                                  # static/libmotion.a
 fobis build --mode tests-gnu && bash scripts/run_tests.sh     # the test programs
 ```
@@ -73,8 +72,7 @@ or install the latest release into `~/.local` with one line (a menu asks for the
 curl -fsSL https://github.com/szaghi/MOTIOn/releases/latest/download/install.sh | bash
 ```
 
-as a FoBiS dependency, in the `fobos` of your project (then `fobis fetch && fobis build`; MPI and a parallel HDF5 with
-the Fortran API are yours):
+as a FoBiS dependency, in the `fobos` of your project (then `fobis fetch && fobis build`; MPI is yours):
 
 ```ini
 [dependencies]
@@ -84,11 +82,11 @@ StringiFor = https://github.com/szaghi/StringiFor :: branch=master
 FoXy       = https://github.com/szaghi/FoXy :: branch=master
 BeFoR64    = https://github.com/szaghi/BeFoR64 :: branch=master
 FACE       = https://github.com/szaghi/FACE :: branch=master
+HDFor      = https://github.com/szaghi/HDFor :: tag=v0.1.1 :: src=src/lib
 MOTIOn     = https://github.com/szaghi/MOTIOn :: branch=main
 ```
 
-or as an fpm dependency, in your `fpm.toml` (MOTIOn asks fpm for the `mpi` and `hdf5` metapackages: a parallel HDF5
-that pkg-config finds as `hdf5_fortran`):
+or as an fpm dependency, in your `fpm.toml` (MOTIOn asks fpm for the `mpi` metapackage):
 
 ```toml
 [dependencies]

@@ -1,9 +1,0 @@
-# The compiler-matched parallel HDF5 in the fortran-toolchains images.
-# Outside the images, fobis rule --ex configure-hdf5 writes fobos-hdf5.local.
-[common-variables]
-$MOTION_HDF5_INCLUDE  = /opt/hdf5/include
-$MOTION_HDF5_LIB_DIR  = /opt/hdf5/lib
-$MOTION_HDF5_LIBS     =
-$MOTION_HDF5_EXT_LIBS = hdf5_fortran hdf5_f90cstub hdf5 z dl m
-$MOTION_HDF5_CFLAGS   =
-$MOTION_HDF5_LFLAGS   =

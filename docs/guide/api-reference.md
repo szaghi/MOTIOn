@@ -137,7 +137,7 @@ call hdf5%close_file
 call hdf5%save_dataset(dset_name='pressure', nd=nijk, dset=pressure(1:ni,1:nj,1:nk))
 
 ! Load
-call hdf5%load_dataset(dset_name='pressure', dset=pressure)
+call hdf5%load_dataset(dset_name='pressure', nd=nijk, dset=pressure)
 
 ! Scalar (0D)
 call hdf5%save_dataset(dset_name='time', dset=t)
@@ -148,7 +148,7 @@ call hdf5%load_dataset(dset_name='time', dset=t)
 
 ```fortran
 logical :: exists
-integer(HSIZE_T), allocatable :: dims(:)
+integer(I8P), allocatable :: dims(:)
 
 exists = hdf5%does_dataset_exist(dset_name='pressure')
 call hdf5%get_dataset_dims(dset_name='pressure', nd=dims)

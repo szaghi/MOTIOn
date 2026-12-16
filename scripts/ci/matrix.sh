@@ -9,7 +9,7 @@
 # listed in scripts/ci/<family>-known-failures.txt (`name  category  note`); against that list a failing test is a
 # regression and a passing one is fixed. Any other family exits with the real status of the build and of the tests.
 # None is non-blocking: LFortran passes MOTIOn's tests from the start (0.69.0-1421-g4c7b34fa2, the full image's Open MPI
-# and parallel HDF5 built with it), its XDMF files byte for byte and its HDF5 data (h5diff) the same as gfortran's.
+# built with it), its XDMF files byte for byte and its HDF5 data (h5diff) the same as gfortran's.
 set -uo pipefail
 
 NONBLOCKING_FAMILIES=""

@@ -17,7 +17,7 @@
    subroutine LOAD_BLOCK_FIELD_KKP_3D(self, nd, field, xdmf_field_name, hdf5_field_name, field_format)
    !< Load field in block, kind KKP, rank 3D.
    class(xh5f_file_object), intent(inout)        :: self            !< File handler.
-   integer(HSIZE_T),        intent(in)           :: nd(:)           !< Dataspace datasets dimensions.
+   integer(I8P),            intent(in)           :: nd(:)           !< Dataspace datasets dimensions.
    VARTYPE(KKP),            intent(inout)        :: field(:,:,:)    !< Field.
    character(*),            intent(in), optional :: xdmf_field_name !< Field name in XDMF file.
    character(*),            intent(in), optional :: hdf5_field_name !< Field name in HDF5 file.
@@ -33,7 +33,7 @@
    subroutine LOAD_BLOCK_FIELD_KKP_4D(self, nd, field, xdmf_field_name, hdf5_field_name, field_format)
    !< Load field in block, kind KKP, rank 4D.
    class(xh5f_file_object), intent(inout)        :: self            !< File handler.
-   integer(HSIZE_T),        intent(in)           :: nd(:)           !< Dataspace datasets dimensions.
+   integer(I8P),            intent(in)           :: nd(:)           !< Dataspace datasets dimensions.
    VARTYPE(KKP),            intent(inout)        :: field(:,:,:,:)  !< Field.
    character(*),            intent(in), optional :: xdmf_field_name !< Field name in XDMF file.
    character(*),            intent(in), optional :: hdf5_field_name !< Field name in HDF5 file.
@@ -64,7 +64,7 @@
    if (present(hdf5_field_name)) hdf5_field_name_ = trim(adjustl(hdf5_field_name))
    select case(field_format_)
    case(XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF)
-      call self%hdf5%open_dspace(dataspace_type=HDF5_PARAMETERS%HDF5_DATASPACE_TYPE_SIMPLE, nd=[1_HSIZE_T])
+      call self%hdf5%open_dspace(dataspace_type=HDF5_PARAMETERS%HDF5_DATASPACE_TYPE_SIMPLE, nd=[1_I8P])
       call self%hdf5%save_dataset(dset_name=hdf5_field_name_, dset=field)
       call self%hdf5%close_dspace
       dataitem_content = self%hdf5%filename//':'//hdf5_field_name_
@@ -83,7 +83,7 @@
    !< Save field in block, kind KKP, rank 3D.
    class(xh5f_file_object), intent(inout)        :: self             !< File handler.
    character(*),            intent(in)           :: xdmf_field_name  !< Field name in XDMF file.
-   integer(HSIZE_T),        intent(in)           :: nd(:)            !< Dataspace datasets dimensions.
+   integer(I8P),            intent(in)           :: nd(:)            !< Dataspace datasets dimensions.
    VARTYPE(KKP),            intent(in)           :: field(:,:,:)     !< Field.
    character(*),            intent(in), optional :: field_center     !< Field center (Cell, Node, Grid...).
    character(*),            intent(in), optional :: field_format     !< Field format, HDF, XML, Binary.
@@ -118,7 +118,7 @@
    !< Save field in block, kind KKP, rank 4D.
    class(xh5f_file_object), intent(inout)        :: self             !< File handler.
    character(*),            intent(in)           :: xdmf_field_name  !< Field name in XDMF file.
-   integer(HSIZE_T),        intent(in)           :: nd(:)            !< Dataspace datasets dimensions.
+   integer(I8P),            intent(in)           :: nd(:)            !< Dataspace datasets dimensions.
    VARTYPE(KKP),            intent(in)           :: field(:,:,:,:)   !< Field.
    character(*),            intent(in), optional :: field_center     !< Field center (Cell, Node, Grid...).
    character(*),            intent(in), optional :: field_format     !< Field format, HDF, XML, Binary.

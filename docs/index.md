@@ -93,7 +93,7 @@ features:
       width: 44
       height: 44
     title: Free & Open Source
-    details: GPL v3, BSD 2-Clause, BSD 3-Clause or MIT, your choice. Build with FoBiS or fpm against the toolchain's parallel HDF5 with Fortran support.
+    details: GPL v3, BSD 2-Clause, BSD 3-Clause or MIT, your choice. Build with FoBiS or fpm, with no HDF5 library to install.
     link: /guide/installation
     linkText: Installation
 ---
@@ -118,8 +118,8 @@ const authors = [
 
 ```bash [FoBiS]
 git clone https://github.com/szaghi/MOTIOn && cd MOTIOn
-fobis fetch                                                   # PENF, StringiFor, FoXy, BeFoR64, FACE
-fobis build --mode static-gnu                                 # static/libmotion.a, against the HDF5 in lib/hdf5/
+fobis fetch                                                   # PENF, StringiFor, FoXy, BeFoR64, FACE, HDFor
+fobis build --mode static-gnu                                 # static/libmotion.a
 fobis build --mode tests-gnu && bash scripts/run_tests.sh     # the test programs
 ```
 
@@ -129,7 +129,7 @@ curl -fsSL https://github.com/szaghi/MOTIOn/releases/latest/download/install.sh 
 ```
 
 ```ini [fobos]
-# MPI and a parallel HDF5 with the Fortran API are yours; fobis fetch is not transitive
+# MPI is yours; fobis fetch is not transitive
 [dependencies]
 deps_dir   = src/third_party
 PENF       = https://github.com/szaghi/PENF :: branch=master
@@ -137,11 +137,12 @@ StringiFor = https://github.com/szaghi/StringiFor :: branch=master
 FoXy       = https://github.com/szaghi/FoXy :: branch=master
 BeFoR64    = https://github.com/szaghi/BeFoR64 :: branch=master
 FACE       = https://github.com/szaghi/FACE :: branch=master
+HDFor      = https://github.com/szaghi/HDFor :: tag=v0.1.1 :: src=src/lib
 MOTIOn     = https://github.com/szaghi/MOTIOn :: branch=main
 ```
 
 ```toml [fpm.toml]
-# MOTIOn asks fpm for the mpi and hdf5 metapackages: a parallel HDF5 that pkg-config finds as hdf5_fortran
+# MOTIOn asks fpm for the mpi metapackage
 [dependencies]
 MOTIOn = { git = "https://github.com/szaghi/MOTIOn", branch = "main" }
 ```

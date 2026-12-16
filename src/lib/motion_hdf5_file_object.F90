@@ -1,12 +1,14 @@
 !< MOTIOn, HDF5 file object class.
 module motion_hdf5_file_object
 !< MOTIOn, HDF5 file object class.
+!<
+!< The HDF5 files are read and written by HDFor, in Fortran: there is no HDF5 library below.
 
+use hdfor, only : hdf5_error, hdf5_file, HDF5_ERROR_EXISTS, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE
 use motion_file_abst_object
 use, intrinsic :: iso_fortran_env, only : stderr=>error_unit
 use penf
 use stringifor
-use hdf5
 use mpi
 
 implicit none
@@ -20,19 +22,10 @@ type :: hdf5_parameters_object
 endtype hdf5_parameters_object
 type(hdf5_parameters_object), parameter :: HDF5_PARAMETERS=hdf5_parameters_object() !< List of HDF5 named constants.
 
-! HDF5 fortran interface parameters
-integer(HID_T) :: H5T_R8P=0_HID_T            !< HDF5 kind mapping R8P kind.
-integer(HID_T) :: H5T_R4P=0_HID_T            !< HDF5 kind mapping R4P kind.
-integer(HID_T) :: H5T_I8P=0_HID_T            !< HDF5 kind mapping I8P kind.
-integer(HID_T) :: H5T_I4P=0_HID_T            !< HDF5 kind mapping I4P kind.
-integer(HID_T) :: H5T_I2P=0_HID_T            !< HDF5 kind mapping I2P kind.
-integer(HID_T) :: H5T_I1P=0_HID_T            !< HDF5 kind mapping I1P kind.
-logical        :: IS_H5F_INITIALIZED=.false. !< Status of HDF5 fortran interface inizialization.
-
 type, extends(file_base_object) :: hdf5_file_object
    !< HDF5 file object class.
-   integer(HID_T) :: hdf5=0_HID_T      !< HDF5 file identifier (logical unit).
-   integer(HID_T) :: dspace_id=0_HID_T !< HDF5 dataspace identifier.
+   type(hdf5_file), pointer, private  :: hdf5=>null() !< The file: copies of a handler share it, until one closes it.
+   integer(I8P), allocatable, private :: nd(:)        !< Dimensions of the open dataspace.
    contains
       ! public methods
       procedure, pass(self) :: h5f_initialize !< Initialize HDF5 fortran interface.
@@ -146,6 +139,7 @@ type, extends(file_base_object) :: hdf5_file_object
                                save_dataset_I1P_1D, &
                                save_dataset_I1P_0D !< Save dataset in dataspace.
       ! private methods
+      procedure, pass(self), private :: report              !< Keep the code of an error and tell its message.
       procedure, pass(self), private :: load_dataset_R8P_7D !< Load dataset in dataspace, kind R8P, rank 7D.
       procedure, pass(self), private :: load_dataset_R8P_6D !< Load dataset in dataspace, kind R8P, rank 6D.
       procedure, pass(self), private :: load_dataset_R8P_5D !< Load dataset in dataspace, kind R8P, rank 5D.
@@ -257,54 +251,42 @@ contains
 
    ! public methods
    subroutine h5f_initialize(self, verbose, prefix)
-   !< Initialize HDF5 fortran interface.
+   !< Initialize HDF5 fortran interface: kept for the programs that call it, HDFor needs no initialization.
    class(hdf5_file_object), intent(inout)        :: self    !< File handler.
    logical,                 intent(in), optional :: verbose !< Verbose output.
    character(*),            intent(in), optional :: prefix  !< Output prefix.
    character(:), allocatable                     :: prefix_ !< Output prefix, local var.
 
-   if (.not.IS_H5F_INITIALIZED) then
-      ! open fortran interface
-      call h5open_f(self%error)
-      H5T_R8P = h5kind_to_type(R8P,H5_REAL_KIND)
-      H5T_R4P = h5kind_to_type(R4P,H5_REAL_KIND)
-      H5T_I8P = h5kind_to_type(I8P,H5_INTEGER_KIND)
-      H5T_I4P = h5kind_to_type(I4P,H5_INTEGER_KIND)
-      H5T_I2P = h5kind_to_type(I2P,H5_INTEGER_KIND)
-      H5T_I1P = h5kind_to_type(I1P,H5_INTEGER_KIND)
-      IS_H5F_INITIALIZED=.true.
-      if (present(verbose)) then
-         if (verbose) then
-            prefix_ = '' ; if (present(prefix)) prefix_ = trim(adjustl(prefix))
-            print '(A)', prefix_//'H5T_R8P kind mapping: "'//trim(str(H5T_R8P))//'"'
-            print '(A)', prefix_//'H5T_R4P kind mapping: "'//trim(str(H5T_R4P))//'"'
-            print '(A)', prefix_//'H5T_I8P kind mapping: "'//trim(str(H5T_I8P))//'"'
-            print '(A)', prefix_//'H5T_I4P kind mapping: "'//trim(str(H5T_I4P))//'"'
-            print '(A)', prefix_//'H5T_I2P kind mapping: "'//trim(str(H5T_I2P))//'"'
-            print '(A)', prefix_//'H5T_I1P kind mapping: "'//trim(str(H5T_I1P))//'"'
-         endif
+   self%error = 0_I4P
+   if (present(verbose)) then
+      if (verbose) then
+         prefix_ = '' ; if (present(prefix)) prefix_ = trim(adjustl(prefix))
+         print '(A)', prefix_//'HDF5 files by HDFor, kinds R8P, R4P, I8P, I4P, I2P, I1P'
       endif
    endif
    endsubroutine h5f_initialize
 
    subroutine h5f_finalize(self)
-   !< Finalize HDF5 fortran interface.
+   !< Finalize HDF5 fortran interface: kept for the programs that call it, there is nothing to finalize.
    class(hdf5_file_object), intent(inout) :: self !< File handler.
 
-   if (.not.IS_H5F_INITIALIZED) then
-      ! close fortran interface
-      call h5close_f(self%error)
-      IS_H5F_INITIALIZED=.false.
-   endif
+   self%error = 0_I4P
    endsubroutine h5f_finalize
 
    ! files methods
    subroutine close_file(self)
-   !< Close HDF5 file.
-   class(hdf5_file_object), intent(inout) :: self !< File handler.
+   !< Close HDF5 file. What was written is an HDF5 file from here on.
+   class(hdf5_file_object), intent(inout) :: self    !< File handler.
+   type(hdf5_error)                       :: failure !< The error.
 
-   ! close the file
-   call h5fclose_f(self%hdf5, self%error)
+   if (associated(self%hdf5)) then
+      call self%hdf5%close(failure)
+      deallocate(self%hdf5)
+   else
+      call failure%set(HDF5_ERROR_STATE, 'the file is not open')
+   endif
+   nullify(self%hdf5)
+   call self%report(failure)
    endsubroutine close_file
 
    subroutine open_file(self, filename, act)
@@ -313,6 +295,8 @@ contains
    character(*),            intent(in)           :: filename !< File name.
    character(*),            intent(in), optional :: act      !< File action ['readonly, overwrite'...].
    character(:), allocatable                     :: act_     !< File action, local var.
+   type(hdf5_error)                              :: failure  !< The error.
+   logical                                       :: is_there !< The file exists.
 
    act_ = FILE_PARAMETERS%FILE_ACTION_READONLY ; if (present(act)) act_ = trim(adjustl(act))
    ! reset file handler
@@ -322,24 +306,33 @@ contains
    endselect
    call self%file_base_object%initialize
    self%filename = trim(adjustl(filename))
-   ! open fortran interface (if necessary)
-   call self%h5f_initialize
+   allocate(self%hdf5)
    ! open file
    select case(act_)
    case(FILE_PARAMETERS%FILE_ACTION_READONLY)
       ! open file in readonly, exit fail if it does not exist
-      call h5fopen_f(self%filename%chars(), H5F_ACC_RDONLY_F, self%hdf5, self%error)
+      call self%hdf5%open(self%filename%chars(), failure)
    case(FILE_PARAMETERS%FILE_ACTION_OVERWRITE)
       ! create new file, overwrite if already exist
-      call h5fcreate_f(self%filename%chars(), H5F_ACC_TRUNC_F, self%hdf5, self%error)
+      call self%hdf5%create(self%filename%chars(), failure)
    case(FILE_PARAMETERS%FILE_ACTION_NEWFILE)
       ! create new file, exit fail if already exist
-      call h5fcreate_f(self%filename%chars(), H5F_ACC_EXCL_F, self%hdf5, self%error)
+      inquire(file=self%filename%chars(), exist=is_there)
+      if (is_there) then
+         call failure%set(HDF5_ERROR_EXISTS, 'the file exists')
+      else
+         call self%hdf5%create(self%filename%chars(), failure)
+      endif
    case default
       write(stderr, '(A)') 'error: file action "'//act_//'" is unknown'
       call MPI_FINALIZE(self%error)
       stop
    endselect
+   if (failure%failed()) then
+      deallocate(self%hdf5)
+      nullify(self%hdf5)
+   endif
+   call self%report(failure)
    endsubroutine open_file
 
    ! data methods
@@ -347,21 +340,20 @@ contains
    !< Close HDF5 dataspace.
    class(hdf5_file_object), intent(inout) :: self !< File handler.
 
-   ! terminate access to the data space
-   call h5sclose_f(self%dspace_id, self%error)
+   if (allocated(self%nd)) deallocate(self%nd)
    endsubroutine close_dspace
 
    subroutine open_dspace(self, dataspace_type, nd)
-   !< Open HDF5 dataspace.
+   !< Open HDF5 dataspace: the dimensions of the datasets saved from here on, whatever the shape of the arrays.
    !< @NOTE Currently only simple dataspace is supported.
    class(hdf5_file_object), intent(inout)        :: self           !< File handler.
    character(*),            intent(in)           :: dataspace_type !< Dataspace type.
-   integer(HSIZE_T),        intent(in), optional :: nd(:)          !< Dataspace datasets dimensions.
+   integer(I8P),            intent(in), optional :: nd(:)          !< Dataspace datasets dimensions.
 
    ! create the dataspace for fields
    select case(trim(adjustl(dataspace_type)))
    case(HDF5_PARAMETERS%HDF5_DATASPACE_TYPE_SIMPLE)
-      if (present(nd)) call h5screate_simple_f(size(nd), nd, self%dspace_id, self%error)
+      if (present(nd)) self%nd = nd
    endselect
    endsubroutine open_dspace
 
@@ -371,37 +363,94 @@ contains
    class(hdf5_file_object), intent(inout) :: self       !< File handler.
    character(*),            intent(in)    :: dset_name  !< Dataset name.
    logical                                :: does_exist !< Inquire result.
+   type(hdf5_error)                       :: failure    !< The error.
 
-   call h5lexists_f(self%hdf5, trim(adjustl(dset_name)), does_exist, self%error)
+   does_exist = .false.
+   if (associated(self%hdf5)) then
+      does_exist = self%hdf5%has(trim(adjustl(dset_name)), failure)
+   else
+      call failure%set(HDF5_ERROR_STATE, 'the file is not open')
+   endif
+   call self%report(failure)
    endfunction does_dataset_exist
 
    subroutine get_dataset_dims(self, dset_name, nd, nd_max)
-   !< Get dataset dimensions.
-   !< @NOTE Currently only simple dataspace is supported.
-   class(hdf5_file_object),       intent(inout)         :: self       !< File handler.
-   character(*),                  intent(in)            :: dset_name  !< Dataset name.
-   integer(HSIZE_T), allocatable, intent(out)           :: nd(:)      !< Dataspace datasets dimensions.
-   integer(HSIZE_T), allocatable, intent(out), optional :: nd_max(:)  !< Dataspace datasets maximum dimensions.
-   integer(HID_T)                                       :: dset_id    !< Dataset identifier.
-   integer(I4P)                                         :: rank       !< Dataset rank.
-   integer(HSIZE_T), allocatable                        :: nd_max_(:) !< Dataspace datasets maximum dimensions, local var.
+   !< Get dataset dimensions: not allocated if there is no such dataset.
+   !< @NOTE The file is open to be read: a file being written is read back once it is closed.
+   class(hdf5_file_object),   intent(inout)         :: self      !< File handler.
+   character(*),              intent(in)            :: dset_name !< Dataset name.
+   integer(I8P), allocatable, intent(out)           :: nd(:)     !< Dataspace datasets dimensions.
+   integer(I8P), allocatable, intent(out), optional :: nd_max(:) !< The same: MOTIOn writes no dataset that can grow.
+   type(hdf5_error)                                 :: failure   !< The error.
 
    if (self%does_dataset_exist(dset_name)) then
-      call h5dopen_f(self%hdf5, trim(adjustl(dset_name)), dset_id, self%error)
-      call h5dget_space_f(dset_id, self%dspace_id, self%error)
-      call h5sget_simple_extent_ndims_f(self%dspace_id, rank, self%error)
-      allocate(nd(     rank))
-      allocate(nd_max_(rank))
-      call h5sget_simple_extent_dims_f(self%dspace_id, nd, nd_max_, self%error)
-      call h5dclose_f(dset_id, self%error)
-      call h5sclose_f(self%dspace_id, self%error)
-      if (present(nd_max)) nd_max = nd_max_
+      call self%hdf5%dims(trim(adjustl(dset_name)), nd, failure)
+      call self%report(failure)
+      if (failure%failed()) deallocate(nd)
+      if (present(nd_max) .and. allocated(nd)) nd_max = nd
    endif
    endsubroutine get_dataset_dims
 
+   subroutine report(self, failure)
+   !< Keep the code of an error, 0 if there is none, and tell its message on the standard error.
+   class(hdf5_file_object), intent(inout) :: self    !< File handler.
+   type(hdf5_error),        intent(in)    :: failure !< The error.
+
+   self%error = failure%code
+   if (failure%failed()) write(stderr, '(A)') 'error: '//self%filename%chars()//': '//trim(failure%message)
+   endsubroutine report
+
+   subroutine find_dims(self, dset_name, n, nd, failure)
+   !< Find the dimensions of a dataset to load into an array of `n` elements.
+   class(hdf5_file_object),   intent(inout) :: self      !< File handler.
+   character(*),              intent(in)    :: dset_name !< Dataset name.
+   integer(I8P),              intent(in)    :: n         !< Elements of the array.
+   integer(I8P), allocatable, intent(out)   :: nd(:)     !< Dimensions of the dataset.
+   type(hdf5_error),          intent(out)   :: failure   !< The error.
+
+   if (.not.associated(self%hdf5)) then
+      call failure%set(HDF5_ERROR_STATE, 'the file is not open')
+      return
+   endif
+   call self%hdf5%dims(trim(adjustl(dset_name)), nd, failure)
+   if (failure%failed()) return
+   if (product(nd) /= n) call failure%set(HDF5_ERROR_SHAPE, trim(adjustl(dset_name))//' has '//trim(str(product(nd), .true.))// &
+                                          ' elements, the array '//trim(str(n, .true.)))
+   endsubroutine find_dims
+
+   subroutine save_dims(self, shape_, nd, failure)
+   !< Find the dimensions of a dataset to save: those of the open dataspace, or without one those of the array.
+   class(hdf5_file_object),   intent(in)  :: self      !< File handler.
+   integer(I8P),              intent(in)  :: shape_(:) !< Shape of the array.
+   integer(I8P), allocatable, intent(out) :: nd(:)     !< Dimensions of the dataset.
+   type(hdf5_error),          intent(out) :: failure   !< The error.
+
+   nd = shape_
+   if (.not.associated(self%hdf5)) then
+      call failure%set(HDF5_ERROR_STATE, 'the file is not open')
+      return
+   endif
+   if (allocated(self%nd)) nd = self%nd
+   if (product(nd) > product(shape_)) then
+      call failure%set(HDF5_ERROR_SHAPE, 'the array has '//trim(str(product(shape_), .true.))//' elements, the dataspace '// &
+                                         trim(str(product(nd), .true.)))
+   elseif (size(nd) < 1 .or. size(nd) > 7) then
+      call failure%set(HDF5_ERROR_SHAPE, 'a dataspace of '//trim(str(size(nd), .true.))//' dimensions')
+   endif
+   endsubroutine save_dims
+
+   pure function is_same(a, b)
+   !< Return true if two lists of dimensions are the same.
+   integer(I8P), intent(in) :: a(:)    !< Dimensions.
+   integer(I8P), intent(in) :: b(:)    !< Dimensions.
+   logical                  :: is_same !< They are the same.
+
+   is_same = size(a) == size(b)
+   if (is_same) is_same = all(a == b)
+   endfunction is_same
+
    ! load/save dataset
 #define KKP R8P
-#define H5T_KKP H5T_R8P
 #define VARTYPE real
 #define LOAD_DATASET_KKP_0D load_dataset_R8P_0D
 #define LOAD_DATASET_KKP_1D load_dataset_R8P_1D
@@ -419,10 +468,11 @@ contains
 #define SAVE_DATASET_KKP_5D save_dataset_R8P_5D
 #define SAVE_DATASET_KKP_6D save_dataset_R8P_6D
 #define SAVE_DATASET_KKP_7D save_dataset_R8P_7D
+#define LOAD_KKP load_R8P
+#define SAVE_KKP save_R8P
 #include "motion_hdf5_load_save_dataset_agnostic.INC"
 
 #define KKP R4P
-#define H5T_KKP H5T_R4P
 #define VARTYPE real
 #define LOAD_DATASET_KKP_0D load_dataset_R4P_0D
 #define LOAD_DATASET_KKP_1D load_dataset_R4P_1D
@@ -440,10 +490,11 @@ contains
 #define SAVE_DATASET_KKP_5D save_dataset_R4P_5D
 #define SAVE_DATASET_KKP_6D save_dataset_R4P_6D
 #define SAVE_DATASET_KKP_7D save_dataset_R4P_7D
+#define LOAD_KKP load_R4P
+#define SAVE_KKP save_R4P
 #include "motion_hdf5_load_save_dataset_agnostic.INC"
 
 #define KKP I8P
-#define H5T_KKP H5T_I8P
 #define VARTYPE integer
 #define LOAD_DATASET_KKP_0D load_dataset_I8P_0D
 #define LOAD_DATASET_KKP_1D load_dataset_I8P_1D
@@ -461,10 +512,11 @@ contains
 #define SAVE_DATASET_KKP_5D save_dataset_I8P_5D
 #define SAVE_DATASET_KKP_6D save_dataset_I8P_6D
 #define SAVE_DATASET_KKP_7D save_dataset_I8P_7D
+#define LOAD_KKP load_I8P
+#define SAVE_KKP save_I8P
 #include "motion_hdf5_load_save_dataset_agnostic.INC"
 
 #define KKP I4P
-#define H5T_KKP H5T_I4P
 #define VARTYPE integer
 #define LOAD_DATASET_KKP_0D load_dataset_I4P_0D
 #define LOAD_DATASET_KKP_1D load_dataset_I4P_1D
@@ -482,10 +534,11 @@ contains
 #define SAVE_DATASET_KKP_5D save_dataset_I4P_5D
 #define SAVE_DATASET_KKP_6D save_dataset_I4P_6D
 #define SAVE_DATASET_KKP_7D save_dataset_I4P_7D
+#define LOAD_KKP load_I4P
+#define SAVE_KKP save_I4P
 #include "motion_hdf5_load_save_dataset_agnostic.INC"
 
 #define KKP I2P
-#define H5T_KKP H5T_I2P
 #define VARTYPE integer
 #define LOAD_DATASET_KKP_0D load_dataset_I2P_0D
 #define LOAD_DATASET_KKP_1D load_dataset_I2P_1D
@@ -503,10 +556,11 @@ contains
 #define SAVE_DATASET_KKP_5D save_dataset_I2P_5D
 #define SAVE_DATASET_KKP_6D save_dataset_I2P_6D
 #define SAVE_DATASET_KKP_7D save_dataset_I2P_7D
+#define LOAD_KKP load_I2P
+#define SAVE_KKP save_I2P
 #include "motion_hdf5_load_save_dataset_agnostic.INC"
 
 #define KKP I1P
-#define H5T_KKP H5T_I1P
 #define VARTYPE integer
 #define LOAD_DATASET_KKP_0D load_dataset_I1P_0D
 #define LOAD_DATASET_KKP_1D load_dataset_I1P_1D
@@ -524,5 +578,7 @@ contains
 #define SAVE_DATASET_KKP_5D save_dataset_I1P_5D
 #define SAVE_DATASET_KKP_6D save_dataset_I1P_6D
 #define SAVE_DATASET_KKP_7D save_dataset_I1P_7D
+#define LOAD_KKP load_I1P
+#define SAVE_KKP save_I1P
 #include "motion_hdf5_load_save_dataset_agnostic.INC"
 endmodule motion_hdf5_file_object

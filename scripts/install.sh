@@ -41,14 +41,26 @@ NAME='MOTIOn'               # the release tarball is NAME-TAG.tar.gz
 MODE_GNU='static-gnu'       # the fobos mode of each compiler family (fobis builds)
 MODE_INTEL='static-intel'
 MODE_NVIDIA='static-nvf'
-PRE_RULE='configure-hdf5'            # a fobos rule run before the build, any build system
+PRE_RULE=''            # a fobos rule run before the build, any build system
 CHECK_RULE=''        # a fobos rule run after the install
-APT_PACKAGES='pkg-config libopenmpi-dev openmpi-bin libhdf5-openmpi-dev'        # system packages for --deps
+APT_PACKAGES='pkg-config libopenmpi-dev openmpi-bin'        # system packages for --deps
 BREW_PACKAGES=''
 PKGCONFIG='true'     # true: write <name>.pc
 MAKE_LIB=''       # make builds without an install target: where the libraries and modules are
 MAKE_MOD=''
 HEADERS=''         # files (globs) the project's users include: installed next to the modules
+LIBS=''               # more libraries (globs), installed next to the project's
+REQUIRES=''       # the pkg-config packages the library needs
+SHARE_FILES=''       # files and directories (globs) installed under share/
+CMAKE_PACKAGE='false'     # true: write a CMake package
+FFLAGS_GNU=''   # what a user's compile needs, per compiler family
+FFLAGS_INTEL=''
+FFLAGS_NVIDIA=''
+case $(uname -s) in                     # per system: what a user's link needs, the fobos varsets of a fobis build
+  Darwin)               LINK='' VARSETS='' ;;
+  MINGW*|MSYS*|CYGWIN*) LINK='' VARSETS='' ;;
+  *)                    LINK='' VARSETS='' ;;
+esac
 
 # ---- messages -------------------------------------------------------------------------------------------------------
 if [ -t 2 ]; then
@@ -135,35 +147,77 @@ compiler_tag() { # family-version of $FC_USED, e.g. gnu-16.2.0
 }
 
 # ---- uninstall ------------------------------------------------------------------------------------------------------
+SHARE="$PREFIX/share/$LOWER_NAME"   # one directory per installed compiler, holding its manifest
+other_manifests() { # the manifests of the project's other compilers: other_manifests MANIFEST
+  local m
+  for m in "$SHARE"/*/manifest; do if [ -f "$m" ] && [ "$m" != "$1" ]; then printf '%s\n' "$m"; fi; done
+}
+MANIFEST_HEADER='# the files of one staged install, relative to the prefix'
+remove_install() { # remove the files one manifest lists, but those another compiler's install lists too (a build whose
+  # layout is not per compiler), and the directories left empty: remove_install MANIFEST [replace]
+  local f d dirs kept='' m tag='' own='' current="$PREFIX/lib/pkgconfig/$LOWER_NAME.pc" mine
+  # <name>.pc is this install's: it must become another's (an install of another compiler keeps its own)
+  mine="$PREFIX/lib/pkgconfig/$LOWER_NAME-$(basename "$(dirname "$1")").pc"
+  if [ ! -f "$current" ] || [ ! -f "$mine" ] || [ "$(cat "$current")" != "$(cat "$mine")" ]; then mine=''; fi
+  # a manifest of the first installers may list what another program wrote in the prefix meanwhile: replacing such an
+  # install removes what is the project's beyond doubt, the rest is overwritten or stays
+  if [ "${2:-}" = replace ] && [ "$(sed -n 1p "$1")" != "$MANIFEST_HEADER" ]; then own=1; fi
+  dirs=$(grep / "$1" | sed 's|/[^/]*$||' | sort -ru)
+  while IFS= read -r m; do
+    [ -n "$m" ] || continue
+    tag=$(basename "$(dirname "$m")")
+    kept="$kept
+$(cat "$m")
+"
+  done <<< "$(other_manifests "$1")"
+  while IFS= read -r f; do
+    case $f in ''|'#'*|/*|*..*) continue ;; esac    # the manifest lists paths relative to the prefix, nothing else
+    if [ -n "$own" ]; then
+      case $f in
+        "lib/$LOWER_NAME/"*|"include/$LOWER_NAME/"*|"share/$LOWER_NAME/"*|"lib/pkgconfig/$LOWER_NAME.pc"|"lib/pkgconfig/$LOWER_NAME-"*.pc) ;;
+        *) continue ;;
+      esac
+    fi
+    case $kept in *"
+$f
+"*) continue ;; esac
+    if [ "$DRY_RUN" = 1 ]; then echo "rm $PREFIX/$f"; else rm -f -- "$PREFIX/$f"; fi
+  done < "$1"
+  [ "$DRY_RUN" = 1 ] && return 0
+  while IFS= read -r d; do                          # the directories left empty, and their parents while empty
+    while [ -n "$d" ] && [ "$d" != . ] && rmdir -- "$PREFIX/$d" 2> /dev/null; do d=$(dirname "$d"); done
+  done <<< "$dirs"
+  if [ -n "$mine" ] && [ -n "$tag" ] && [ -f "$current" ] && [ -f "$PREFIX/lib/pkgconfig/$LOWER_NAME-$tag.pc" ]; then
+    cp "$PREFIX/lib/pkgconfig/$LOWER_NAME-$tag.pc" "$current"
+  fi
+  return 0
+}
 if [ "$UNINSTALL" = 1 ]; then
-  share="$PREFIX/share/$LOWER_NAME"
   manifests=()
   if [ -n "$FC_ARG" ]; then
     command -v "$FC_USED" > /dev/null || usage_error "$FC_USED not found (needed to name the install to remove)"
-    read -r family version <<< "$(compiler_tag)"; tag_dir="$share/$family-$version"
-    [ -f "$tag_dir/manifest" ] && manifests+=("$tag_dir/manifest")
+    read -r family version <<< "$(compiler_tag)"; tag_dir="$SHARE/$family-$version"
+    if [ -f "$tag_dir/manifest" ]; then manifests+=("$tag_dir/manifest"); fi
   else
-    for m in "$share"/*/manifest; do [ -f "$m" ] && manifests+=("$m"); done
+    for m in "$SHARE"/*/manifest; do if [ -f "$m" ]; then manifests+=("$m"); fi; done
   fi
   [ ${#manifests[@]} -gt 0 ] || { say "nothing of $NAME installed in $PREFIX"; exit 0; }
   for m in "${manifests[@]}"; do
     say "removing the files listed in $m"
-    dirs=$(grep / "$m" | sed 's|/[^/]*$||' | sort -ru)
-    while IFS= read -r f; do
-      case $f in ''|/*|*..*) continue ;; esac       # the manifest lists paths relative to the prefix, nothing else
-      if [ "$DRY_RUN" = 1 ]; then echo "rm $PREFIX/$f"; else rm -f -- "$PREFIX/$f"; fi
-    done < "$m"
-    [ "$DRY_RUN" = 1 ] && continue
-    for d in $dirs; do                              # the directories left empty, and their parents while empty
-      while [ -n "$d" ] && [ "$d" != . ] && rmdir -- "$PREFIX/$d" 2> /dev/null; do d=$(dirname "$d"); done
-    done
+    remove_install "$m"
   done
+  # the private FoBiS goes with the last install
+  if [ "$DRY_RUN" = 0 ] && [ -f "$SHARE/venv/pyvenv.cfg" ] && [ -z "$(other_manifests '')" ]; then
+    rm -rf -- "$SHARE/venv"
+    rmdir -- "$SHARE" "$PREFIX/share" 2> /dev/null || true
+  fi
   ok "$NAME removed from $PREFIX"
   exit 0
 fi
 
 # ---- the working directory and the log ------------------------------------------------------------------------------
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/install-$LOWER_NAME.XXXXXX")
+WORK=$(cd "$WORK" && pwd -P)   # one spelling of it (macOS: TMPDIR ends in / and is below a symbolic link)
 LOG="$WORK/install.log"
 : > "$LOG"
 cleanup() { if [ "$KEEP" = 1 ]; then say "build directory kept: $WORK"; else rm -rf -- "$WORK"; fi; }
@@ -251,6 +305,13 @@ if [ "$need_fobis" = 1 ] && ! command -v fobis > /dev/null; then
     PATH="$venv/bin:$PATH"
   fi
 fi
+[ "$LINK" != '?' ] || die "$NAME does not say what to link on this system ([installer] link)"
+case $FAMILY in
+  gnu)    FFLAGS=$FFLAGS_GNU ;;
+  intel)  FFLAGS=$FFLAGS_INTEL ;;
+  nvidia) FFLAGS=$FFLAGS_NVIDIA ;;
+  *)      FFLAGS='' ;;
+esac
 MODE=''
 if [ "$BUILD" = fobis ]; then
   case $FAMILY in
@@ -285,9 +346,15 @@ if [ "$DRY_RUN" = 1 ]; then
 fi
 
 # ---- stage 5: build and install -------------------------------------------------------------------------------------
-snapshot() { (cd "$PREFIX" && find . \( -type f -o -type l \) -print | sed 's|^\./||' | sort); }
-mkdir -p "$PREFIX"
-snapshot > "$WORK/before"
+# every build installs into a staging tree ($ROOT stands for the prefix); the prefix is written once everything is
+# there, so a failed build changes nothing in it, and the manifest lists what this install put there and nothing else
+# (not what the prefix already had, nor what another program writes in it meanwhile)
+mkdir -p "$PREFIX" 2> /dev/null || true
+if [ ! -d "$PREFIX" ]; then die "cannot write in the prefix $PREFIX"; fi
+PREFIX=$(cd "$PREFIX" && pwd)   # no .. in it
+ROOT="$WORK/stage$PREFIX"
+mkdir -p "$ROOT"
+staged() { (cd "$ROOT" && find . \( -type f -o -type l \) -print | sed 's|^\./||' | sort); }
 export FC="$FC_USED"
 if [ -n "$PRE_RULE" ]; then
   say "pre-build: fobis rule --ex $PRE_RULE"
@@ -296,13 +363,16 @@ fi
 say "building and installing with $BUILD (log: $LOG)"
 case $BUILD in
   fobis)
-    fobis build --lmodes 2> /dev/null | grep -qw -- "$MODE" \
+    # read whole, then searched: grep -q would close the pipe on a fobis still writing, an error under pipefail
+    modes=$(fobis build --lmodes 2> /dev/null) || true
+    grep -qw -- "$MODE" <<< "$modes" \
       || die "the fobos has no mode $MODE (set [installer] mode_$FAMILY to one of: fobis build --lmodes)"
-    run fobis build --mode "$MODE" --fc "$FC_USED" --track-build || die "fobis build failed"
-    run fobis install --mode "$MODE" --prefix "$PREFIX" --lib "$LIBDIR" --include "$INCDIR" || die "fobis install failed"
+    run fobis build --mode "$MODE" ${VARSETS:+--varset "$VARSETS"} --fc "$FC_USED" --track-build \
+      || die "fobis build failed"
+    run fobis install --mode "$MODE" --prefix "$ROOT" --lib "$LIBDIR" --include "$INCDIR" || die "fobis install failed"
     ;;
   fpm)
-    run fpm install --profile release --compiler "$FC_USED" --prefix "$PREFIX" --libdir "$LIBDIR" \
+    run fpm install --profile release --compiler "$FC_USED" --prefix "$ROOT" --libdir "$LIBDIR" \
       --includedir "$INCDIR" || die "fpm install failed"
     ;;
   cmake)
@@ -310,118 +380,269 @@ case $BUILD in
       -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_INSTALL_LIBDIR="$LIBDIR" -DCMAKE_INSTALL_INCLUDEDIR="$INCDIR" \
       -DBUILD_TESTING=OFF || die "cmake configure failed"
     run cmake --build "$WORK/cmake" --parallel || die "cmake build failed"
-    run cmake --install "$WORK/cmake" || die "cmake install failed"
+    case $(uname -s) in
+      MINGW*|MSYS*|CYGWIN*) run cmake --install "$WORK/cmake" --prefix "$ROOT" || die "cmake install failed" ;;
+      *) run env DESTDIR="$WORK/stage" cmake --install "$WORK/cmake" || die "cmake install failed" ;;
+    esac
     ;;
   make)
     if make -n install > /dev/null 2>&1; then
       run make FC="$FC_USED" || die "make failed"
-      run make install FC="$FC_USED" PREFIX="$PREFIX" prefix="$PREFIX" || die "make install failed"
+      run make install FC="$FC_USED" PREFIX="$ROOT" prefix="$ROOT" || die "make install failed"
     elif [ -n "$MAKE_LIB" ]; then
       run make FC="$FC_USED" || die "make failed"
-      mkdir -p "$PREFIX/$LIBDIR" "$PREFIX/$INCDIR"
-      for f in "$MAKE_LIB"/lib*.a "$MAKE_LIB"/lib*.so*; do [ -e "$f" ] && cp -P "$f" "$PREFIX/$LIBDIR/"; done
+      mkdir -p "$ROOT/$LIBDIR" "$ROOT/$INCDIR"
+      for f in "$MAKE_LIB"/lib*.a "$MAKE_LIB"/lib*.so*; do [ -e "$f" ] && cp -P "$f" "$ROOT/$LIBDIR/"; done
       for f in "${MAKE_MOD:-$MAKE_LIB}"/*.mod "${MAKE_MOD:-$MAKE_LIB}"/*.smod; do
-        [ -e "$f" ] && cp "$f" "$PREFIX/$INCDIR/"
+        [ -e "$f" ] && cp "$f" "$ROOT/$INCDIR/"
       done
     else
       die "the makefile has no install target: declare [installer] make_lib (and make_mod) in the fobos"
     fi
     ;;
 esac
+# a build given the staging tree as its prefix may have written it in its own text files (pkg-config and CMake files,
+# scripts) and symbolic links
+from=$(printf '%s' "$ROOT" | sed 's/[][\.*^$|]/\\&/g'); to=$(printf '%s' "$PREFIX" | sed 's/[\\&|]/\\&/g')
+staged > "$WORK/texts"
+while IFS= read -r f; do
+  if [ -L "$ROOT/$f" ]; then
+    d=$(readlink "$ROOT/$f")
+    case $d in "$ROOT"/*) ln -sf "$PREFIX${d#"$ROOT"}" "$ROOT/$f" || die "relocating $f failed" ;; esac
+    continue
+  fi
+  LC_ALL=C grep -qF -- "$ROOT" "$ROOT/$f" || continue
+  if [ "$(LC_ALL=C tr -d '\000' < "$ROOT/$f" | wc -c)" -ne "$(wc -c < "$ROOT/$f")" ]; then
+    say "warning: $f holds the path of the build directory, which will not exist"   # a binary: it cannot be edited
+    continue
+  fi
+  if ! { LC_ALL=C sed "s|$from|$to|g" "$ROOT/$f" > "$WORK/text" && cat "$WORK/text" > "$ROOT/$f"; }; then
+    die "relocating $f failed"
+  fi
+done < "$WORK/texts"
 
-# ---- stage 5b: the header files ---------------------------------------------------------------------------------------
-# a build that does not install them itself (FoBiS, fpm and make install modules only) gets them in every directory it
-# installed module files in, so the -I of the pkg-config file finds them
+# ---- stage 5b: the project's other files: headers, libraries, data ----------------------------------------------------
+# the files of the sources matching the patterns of an [installer] key, one per line; a pattern matching nothing is an
+# error, or skipped with "optional" (but all of them): matches KEY PATTERNS [optional]
+matches() {
+  local pattern f found any=0 patterns
+  read -r -a patterns <<< "$2"   # split on blanks; the globs are expanded below, in the sources
+  for pattern in "${patterns[@]}"; do
+    found=0
+    for f in $pattern; do
+      if [ -e "$f" ]; then found=1; any=1; printf '%s\n' "$f"; fi
+    done
+    [ "$found" = 1 ] || [ "${3:-}" = optional ] || die "[installer] $1: $pattern matches no file of the sources"
+  done
+  [ "$any" = 1 ] || die "[installer] $1: $2 matches no file of the sources"
+}
+staged > "$WORK/new"
+installed() { awk -F/ -v b="${1##*/}" '$NF == b {found = 1} END {exit !found}' "$WORK/new"; }   # by the build itself
+# a build that does not install the headers itself (FoBiS, fpm and make install modules only) gets them in every
+# directory it installed module files in, so the -I of the pkg-config file finds them
 if [ -n "$HEADERS" ]; then
-  snapshot > "$WORK/after"
-  comm -13 "$WORK/before" "$WORK/after" > "$WORK/new"
   moddirs=$(grep -E '\.s?mod$' "$WORK/new" | sed -e '/\//!s|.*|.|' -e 's|/[^/]*$||' | sort -u)
   [ -n "$moddirs" ] || die "[installer] headers: the build installed no module file to put them next to"
-  read -r -a patterns <<< "$HEADERS"   # split on blanks; the globs are expanded below, in the sources
-  for pattern in "${patterns[@]}"; do
-    matched=0
-    for f in $pattern; do
-      [ -f "$f" ] || continue
-      matched=1
-      awk -F/ -v b="${f##*/}" '$NF == b {found = 1} END {exit !found}' "$WORK/new" && continue   # the build installed it
-      for d in $moddirs; do cp "$f" "$PREFIX/$d/" || die "installing $f failed"; done
-    done
-    [ "$matched" = 1 ] || die "[installer] headers: $pattern matches no file of the sources"
-  done
+  matches headers "$HEADERS" > "$WORK/matches"
+  while IFS= read -r f; do
+    if [ ! -f "$f" ] || installed "$f"; then continue; fi
+    for d in $moddirs; do cp "$f" "$ROOT/$d/" || die "installing $f failed"; done
+  done < "$WORK/matches"
 fi
-
-# ---- stage 6: pkg-config --------------------------------------------------------------------------------------------
-snapshot > "$WORK/after"
-if [ "$PKGCONFIG" = true ]; then
-  pcdir="$PREFIX/lib/pkgconfig"
-  pc="$pcdir/$LOWER_NAME-$FC_TAG.pc"
-  comm -13 "$WORK/before" "$WORK/after" > "$WORK/new"
-  if ! grep -qx "lib/pkgconfig/$LOWER_NAME.pc" "$WORK/new"; then
-    # where the build put the libraries and the modules (fpm ignores --includedir for modules; CMake projects install
-    # them in subdirectories of their own): every such directory, the project's library first
-    libdirs=''; incdirs=''; libs=''; first=''
-    grep -E '(^|/)lib[^/]*\.(a|so[.0-9]*|dylib)$' "$WORK/new" | grep -v "^share/" | sort -u > "$WORK/libs" || true
-    grep -E '\.s?mod$' "$WORK/new" | sort -u > "$WORK/mods" || true
-    while IFS= read -r f; do
-      d=$(dirname "$f"); case " $libdirs " in *" $d "*) ;; *) libdirs="$libdirs $d" ;; esac
-      l=$(basename "$f"); l=${l#lib}; l=${l%%.*}
-      case " $first $libs " in *" -l$l "*) continue ;; esac
-      if [ "$(printf '%s' "$l" | tr '[:upper:]' '[:lower:]')" = "$LOWER_NAME" ]; then first="-l$l"; else libs="$libs -l$l"; fi
-    done < "$WORK/libs"
-    while IFS= read -r f; do
-      d=$(dirname "$f"); case " $incdirs " in *" $d "*) ;; *) incdirs="$incdirs $d" ;; esac
-    done < "$WORK/mods"
-    # static archives must come before the ones they need: order them by their symbols (nm), dependents first
-    # (tsort; POSIX, on Linux and macOS); without nm or tsort, the project's library first, then the others
-    names=$(echo "$first $libs" | sed 's/-l//g')
-    if command -v nm > /dev/null && command -v tsort > /dev/null && [ "$(echo "$names" | wc -w)" -gt 1 ]; then
-      : > "$WORK/pairs"
-      while IFS= read -r f; do
-        l=$(basename "$f"); l=${l#lib}; l=${l%%.*}
-        nm -g "$PREFIX/$f" 2> /dev/null | awk '$1 == "U" {print $2 > "'"$WORK"'/und.tmp"} NF == 3 && $2 != "U" {print $3}' \
-          | sort -u > "$WORK/def.$l" || true
-        sort -u "$WORK/und.tmp" > "$WORK/und.$l" 2> /dev/null || : > "$WORK/und.$l"; rm -f "$WORK/und.tmp"
-      done < "$WORK/libs"
-      for a in $names; do
-        echo "$a $a" >> "$WORK/pairs"
-        for b in $names; do
-          [ "$a" != "$b" ] && [ -n "$(comm -12 "$WORK/und.$a" "$WORK/def.$b" | sed -n 1p)" ] && echo "$a $b" >> "$WORK/pairs"
-        done
-      done
-      sorted=$(tsort "$WORK/pairs" 2> /dev/null || true)
-      if [ "$(echo "$sorted" | wc -w)" -eq "$(echo "$names" | wc -w)" ]; then
-        first=''; libs=''; for l in $sorted; do libs="$libs -l$l"; done
-      fi
+# the libraries of a pre rule (some exist on one system only)
+if [ -n "$LIBS" ]; then
+  matches libs "$LIBS" optional > "$WORK/matches"
+  cp "$WORK/matches" "$WORK/libraries"
+  mkdir -p "$ROOT/$LIBDIR"
+  while IFS= read -r f; do
+    if [ ! -f "$f" ] || installed "$f"; then continue; fi
+    d=$(readlink "$f" || true)   # a link to another of these libraries stays one (libx.so -> libx.so.1)
+    if [ -n "$d" ] && grep -qxF -- "$(dirname "$f")/$d" "$WORK/libraries"; then
+      cp -P "$f" "$ROOT/$LIBDIR/" || die "installing $f failed"
+    else
+      cp "$f" "$ROOT/$LIBDIR/" || die "installing $f failed"
     fi
-    lflags=''; for d in $libdirs; do lflags="$lflags -L\${prefix}/$d"; done
-    cflags=''; for d in $incdirs; do cflags="$cflags -I\${prefix}/$d"; done
-    mkdir -p "$pcdir"
-    {
-      echo "prefix=$PREFIX"
-      echo ""
-      echo "Name: $LOWER_NAME"
-      echo "Description: $NAME built by $FC_USED $FC_VERSION"
-      echo "Version: ${TAG#v}"
-      echo "Libs:$lflags${first:+ $first}$libs"
-      echo "Cflags:$cflags"
-    } > "$pc"
-    cp "$pc" "$pcdir/$LOWER_NAME.pc"
-  fi
+  done < "$WORK/matches"
+fi
+# the data files, each under its own name
+if [ -n "$SHARE_FILES" ]; then
+  data="$ROOT/share/$LOWER_NAME/$FC_TAG"
+  matches share "$SHARE_FILES" > "$WORK/matches"
+  mkdir -p "$data"
+  while IFS= read -r f; do
+    f=${f%/}
+    if [ -e "$data/${f##*/}" ] || [ "${f##*/}" = manifest ]; then
+      die "[installer] share: $f: another file is installed as share/$LOWER_NAME/$FC_TAG/${f##*/}"
+    fi
+    cp -R -L "$f" "$data/" || die "installing $f failed"
+  done < "$WORK/matches"
 fi
 
-# ---- stage 7: the manifest, the check -------------------------------------------------------------------------------
-share="$PREFIX/share/$LOWER_NAME/$FC_TAG"
-mkdir -p "$share"
-snapshot > "$WORK/after"
-comm -13 "$WORK/before" "$WORK/after" | grep -v "^share/$LOWER_NAME/venv/" > "$share/manifest" || true
-echo "share/$LOWER_NAME/$FC_TAG/manifest" >> "$share/manifest"
+# ---- stage 6: pkg-config and CMake ------------------------------------------------------------------------------------
+staged > "$WORK/new"
+libdirs=''; incdirs=''; libs=''; first=''
+collect() { # where the build put the libraries and the modules (fpm ignores --includedir for modules; CMake projects
+  # install them in subdirectories of their own): every such directory (libdirs, incdirs), and the libraries in link
+  # order (libs: -l options)
+  local f d l a b names sorted word
+  grep -E '(^|/)lib[^/]*\.(a|so[.0-9]*|dylib)$' "$WORK/new" | grep -v "^share/" | sort -u > "$WORK/libs" || true
+  grep -E '\.s?mod$' "$WORK/new" | sort -u > "$WORK/mods" || true
+  while IFS= read -r f; do
+    d=$(dirname "$f"); case " $libdirs " in *" $d "*) ;; *) libdirs="$libdirs $d" ;; esac
+    l=$(basename "$f"); l=${l#lib}; l=${l%%.*}
+    case " $first $libs " in *" -l$l "*) continue ;; esac
+    if [ "$(printf '%s' "$l" | tr '[:upper:]' '[:lower:]')" = "$LOWER_NAME" ]; then first="-l$l"; else libs="$libs -l$l"; fi
+  done < "$WORK/libs"
+  while IFS= read -r f; do
+    d=$(dirname "$f"); case " $incdirs " in *" $d "*) ;; *) incdirs="$incdirs $d" ;; esac
+  done < "$WORK/mods"
+  # static archives must come before the ones they need: order them by their symbols (nm), dependents first
+  # (tsort; POSIX, on Linux and macOS); without nm or tsort, the project's library first, then the others
+  names=$(echo "$first $libs" | sed 's/-l//g')
+  if command -v nm > /dev/null && command -v tsort > /dev/null && [ "$(echo "$names" | wc -w)" -gt 1 ]; then
+    : > "$WORK/pairs"
+    while IFS= read -r f; do
+      l=$(basename "$f"); l=${l#lib}; l=${l%%.*}
+      nm -g "$ROOT/$f" 2> /dev/null | awk '$1 == "U" {print $2 > "'"$WORK"'/und.tmp"} NF == 3 && $2 != "U" {print $3}' \
+        | sort -u > "$WORK/def.$l" || true
+      sort -u "$WORK/und.tmp" > "$WORK/und.$l" 2> /dev/null || : > "$WORK/und.$l"; rm -f "$WORK/und.tmp"
+    done < "$WORK/libs"
+    for a in $names; do
+      echo "$a $a" >> "$WORK/pairs"
+      for b in $names; do
+        [ "$a" != "$b" ] && [ -n "$(comm -12 "$WORK/und.$a" "$WORK/def.$b" | sed -n 1p)" ] && echo "$a $b" >> "$WORK/pairs"
+      done
+    done
+    sorted=$(tsort "$WORK/pairs" 2> /dev/null || true)
+    if [ "$(echo "$sorted" | wc -w)" -eq "$(echo "$names" | wc -w)" ]; then
+      first=''; libs=''; for l in $sorted; do libs="$libs -l$l"; done
+    fi
+  fi
+  libs="$first$libs"; libs=${libs# }
+  names=" $libs "
+  for word in $LINK; do   # [installer] link, without the libraries installed here
+    case $word in -l*) case $names in *" $word "*) continue ;; esac ;; esac
+    libs="${libs:+$libs }$word"
+  done
+}
+collect
+
+if [ "$PKGCONFIG" = true ] && ! grep -qx "lib/pkgconfig/$LOWER_NAME.pc" "$WORK/new"; then
+  pcdir="$ROOT/lib/pkgconfig"
+  pc="$pcdir/$LOWER_NAME-$FC_TAG.pc"
+  lflags=''; for d in $libdirs; do lflags="$lflags -L\${prefix}/$d"; done
+  cflags=''; for d in $incdirs; do cflags="$cflags -I\${prefix}/$d"; done
+  mkdir -p "$pcdir"
+  {
+    echo "prefix=$PREFIX"
+    echo ""
+    echo "Name: $LOWER_NAME"
+    echo "Description: $NAME built by $FC_USED $FC_VERSION"
+    echo "Version: ${TAG#v}"
+    if [ -n "$REQUIRES" ]; then echo "Requires: $REQUIRES"; fi
+    echo "Libs:$lflags${libs:+ $libs}"
+    echo "Cflags:$cflags${FFLAGS:+ $FFLAGS}"
+  } > "$pc"
+  cp "$pc" "$pcdir/$LOWER_NAME.pc"
+fi
+
+# a CMake package, unless the build installed the project's own: find_package(<name>) gives the target <name>::<name>,
+# with the same directories, libraries and flags as the pkg-config file
+write_cmake_package() {
+  local dir="$ROOT/lib/cmake/$LOWER_NAME-$FC_TAG" id version incs='' ldirs='' list='' d word needs
+  case $(basename "$FC_USED") in
+    nvfortran*)          id=NVHPC ;;
+    pgfortran*)          id=PGI ;;
+    *gfortran*)          id=GNU ;;
+    ifx*)                id=IntelLLVM ;;
+    ifort*)              id=Intel ;;
+    *)                   id='' ;;
+  esac
+  [ "$FC_VERSION" != unknown ] || id=''
+  version=${TAG#v}
+  case $version in [0-9]*) ;; *) version=$(head -n 1 VERSION 2> /dev/null || true); version=${version#v} ;; esac
+  case $version in [0-9]*) ;; *) version=0.0.0 ;; esac
+  for d in $incdirs; do incs="$incs;\${_${LOWER_NAME}_prefix}/$d"; done
+  for d in $libdirs; do ldirs="$ldirs;\${_${LOWER_NAME}_prefix}/$d"; done
+  for word in $libs; do list="$list;$word"; done
+  needs=$(printf '%s' "$REQUIRES" | sed -E -e 's/ *(>=|<=|=|<|>) */\1/g' -e 's/,/ /g')
+  mkdir -p "$dir"
+  {
+    echo "# $NAME $version built by $FC_USED $FC_VERSION ($FC_TAG), written by install.sh: the target $LOWER_NAME::$LOWER_NAME"
+    if [ -n "$needs" ]; then
+      echo "include(CMakeFindDependencyMacro)"
+      echo "find_dependency(PkgConfig)"
+      echo "pkg_check_modules(${LOWER_NAME}_requires QUIET IMPORTED_TARGET $needs)"
+      echo "if(NOT ${LOWER_NAME}_requires_FOUND)"
+      echo "  set(\${CMAKE_FIND_PACKAGE_NAME}_FOUND FALSE)"
+      echo "  set(\${CMAKE_FIND_PACKAGE_NAME}_NOT_FOUND_MESSAGE \"$LOWER_NAME needs the pkg-config packages: $needs\")"
+      echo "  return()"
+      echo "endif()"
+    fi
+    echo "get_filename_component(_${LOWER_NAME}_prefix \"\${CMAKE_CURRENT_LIST_DIR}/../../..\" ABSOLUTE)"
+    echo "if(NOT TARGET $LOWER_NAME::$LOWER_NAME)"
+    echo "  add_library($LOWER_NAME::$LOWER_NAME INTERFACE IMPORTED)"
+    echo "  set_target_properties($LOWER_NAME::$LOWER_NAME PROPERTIES"
+    echo "    INTERFACE_INCLUDE_DIRECTORIES \"${incs#;}\""
+    echo "    INTERFACE_LINK_DIRECTORIES \"${ldirs#;}\""
+    echo "    INTERFACE_LINK_LIBRARIES \"${list#;}${needs:+;PkgConfig::${LOWER_NAME}_requires}\""
+    echo "    INTERFACE_COMPILE_OPTIONS \"${FFLAGS:+\$<\$<COMPILE_LANGUAGE:Fortran>:SHELL:$FFLAGS>}\")"
+    echo "endif()"
+    echo "unset(_${LOWER_NAME}_prefix)"
+  } > "$dir/$LOWER_NAME-config.cmake"
+  {
+    echo "# for a project built by the same Fortran compiler only: a module file works with the compiler that wrote it"
+    echo "set(PACKAGE_VERSION \"$version\")"
+    if [ -n "$id" ]; then
+      echo "if(NOT CMAKE_Fortran_COMPILER_ID STREQUAL \"$id\" OR NOT CMAKE_Fortran_COMPILER_VERSION VERSION_EQUAL \"$FC_VERSION\")"
+      echo "  set(PACKAGE_VERSION \"$version, for $FC_TAG and not for \${CMAKE_Fortran_COMPILER_ID} \${CMAKE_Fortran_COMPILER_VERSION}\")"
+      echo "  set(PACKAGE_VERSION_UNSUITABLE TRUE)"
+      echo "  return()"
+      echo "endif()"
+    fi
+    echo "if(NOT PACKAGE_FIND_VERSION VERSION_GREATER PACKAGE_VERSION)"
+    echo "  set(PACKAGE_VERSION_COMPATIBLE TRUE)"
+    echo "  if(PACKAGE_FIND_VERSION VERSION_EQUAL PACKAGE_VERSION)"
+    echo "    set(PACKAGE_VERSION_EXACT TRUE)"
+    echo "  endif()"
+    echo "endif()"
+  } > "$dir/$LOWER_NAME-config-version.cmake"
+}
+if [ "$CMAKE_PACKAGE" = true ] \
+  && ! grep -qiE "(^|/)$LOWER_NAME(-config|config)\.cmake$" "$WORK/new"; then
+  write_cmake_package
+fi
+if [ -n "$REQUIRES" ] && command -v pkg-config > /dev/null && ! pkg-config --exists "$REQUIRES" 2> /dev/null; then
+  say "$NAME needs the pkg-config packages $REQUIRES: pkg-config does not find them (PKG_CONFIG_PATH)"
+fi
+
+# ---- stage 7: the prefix, the manifest, the check -------------------------------------------------------------------
+manifest="$SHARE/$FC_TAG/manifest"
+staged > "$WORK/new"
+while IFS= read -r f; do   # before anything is removed
+  d="$PREFIX/$(dirname "$f")"
+  mkdir -p "$d" 2> /dev/null || true
+  if [ ! -d "$d" ] || [ ! -w "$d" ]; then die "cannot write in $d"; fi
+done < "$WORK/new"
+if [ -f "$manifest" ]; then
+  say "replacing the previous $FC_TAG install"
+  remove_install "$manifest" replace
+fi
+mkdir -p "$(dirname "$manifest")"
+{ echo "$MANIFEST_HEADER"; cat "$WORK/new"; echo "share/$LOWER_NAME/$FC_TAG/manifest"; } > "$manifest"   # first: what a failed copy leaves is removable
+while IFS= read -r f; do
+  d="$PREFIX/$(dirname "$f")"
+  if ! { mkdir -p "$d" && rm -f -- "$PREFIX/$f" && cp -P -p "$ROOT/$f" "$PREFIX/$f"; }; then
+    die "installing $f in $PREFIX failed"
+  fi
+done < "$WORK/new"
 if [ -n "$CHECK_RULE" ]; then
   say "check: fobis rule --ex $CHECK_RULE"
   export PREFIX PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
   run fobis rule --ex "$CHECK_RULE" || die "the check $CHECK_RULE failed"
 fi
 
-ok "$NAME $TAG installed in $PREFIX ($(grep -c . "$share/manifest") files; $LIBDIR, $INCDIR)"
+ok "$NAME $TAG installed in $PREFIX ($(grep -vc '^#' "$manifest") files; $LIBDIR, $INCDIR)"
 if [ "$PKGCONFIG" = true ]; then
   echo "  use it: PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig pkg-config --cflags --libs $LOWER_NAME-$FC_TAG" >&2
 fi

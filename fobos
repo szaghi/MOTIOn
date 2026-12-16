@@ -7,14 +7,13 @@ website    = https://szaghi.github.io/MOTIOn
 email      = stefano.zaghi@gmail.it
 authors    = Stefano Zaghi
 
-[include]
-paths = fobos.d/hdf5.fobos ?fobos-hdf5.local ?${MOTION_HDF5_CONFIG}
-
 [dependencies]
 deps_dir   = src/third_party
 BeFoR64    = https://github.com/szaghi/BeFoR64
 FACE       = https://github.com/szaghi/FACE
 FoXy       = https://github.com/szaghi/FoXy
+# HDF5 files in Fortran: no HDF5 library. A tag, because its version decides the bytes of the files
+HDFor      = https://github.com/szaghi/HDFor :: tag=v0.1.1 :: src=src/lib
 PENF       = https://github.com/szaghi/PENF
 StringiFor = https://github.com/szaghi/StringiFor
 
@@ -120,67 +119,58 @@ colors       = True
 quiet        = False
 log          = True
 jobs         = 4
-include      = $MOTION_HDF5_INCLUDE
-lib_dir      = $MOTION_HDF5_LIB_DIR
-libs         = $MOTION_HDF5_LIBS
-ext_libs     = $MOTION_HDF5_EXT_LIBS
 
 [template-shared-gnu]
 template = template-base
 compiler = gnu
-cflags   = $CSHARED_GNU $OPTIMIZE $MOTION_HDF5_CFLAGS
-lflags   = $LSHARED $OPTIMIZE $MOTION_HDF5_LFLAGS
+cflags   = $CSHARED_GNU $OPTIMIZE
+lflags   = $LSHARED $OPTIMIZE
 preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P -w
 
 [template-static-gnu]
 template = template-base
 compiler = gnu
-cflags   = $CSTATIC_GNU $OPTIMIZE $MOTION_HDF5_CFLAGS
-lflags   = $OPTIMIZE $MOTION_HDF5_LFLAGS
+cflags   = $CSTATIC_GNU $OPTIMIZE
+lflags   = $OPTIMIZE
 preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P -w
 
 [template-shared-gnu-debug]
 template = template-base
 compiler = gnu
-cflags   = $CSHARED_GNU $DEBUG_GNU $MOTION_HDF5_CFLAGS
-lflags   = $LSHARED $DEBUG_GNU $MOTION_HDF5_LFLAGS
+cflags   = $CSHARED_GNU $DEBUG_GNU
+lflags   = $LSHARED $DEBUG_GNU
 preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P -w
 
 [template-static-gnu-debug]
 template = template-base
 compiler = gnu
-cflags   = $CSTATIC_GNU $DEBUG_GNU $MOTION_HDF5_CFLAGS
-lflags   = $DEBUG_GNU $MOTION_HDF5_LFLAGS
+cflags   = $CSTATIC_GNU $DEBUG_GNU
+lflags   = $DEBUG_GNU
 preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P -w
 
 [template-static-lfortran]
 template = template-base
 compiler = lfortran
-cflags   = $CSTATIC_LF $OPTIMIZE $MOTION_HDF5_CFLAGS
-lflags   = $OPTIMIZE $MOTION_HDF5_LFLAGS
+cflags   = $CSTATIC_LF $OPTIMIZE
+lflags   = $OPTIMIZE
 preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P
 
 [template-static-nvf]
 template = template-base
 compiler = nvfortran
-cflags   = $CSTATIC_NVF -fast $MOTION_HDF5_CFLAGS
-lflags   = -fast $MOTION_HDF5_LFLAGS
+cflags   = $CSTATIC_NVF -fast
+lflags   = -fast
 preproc  = -w
 
 [template-static-nvf-debug]
 template = template-base
 compiler = nvfortran
-cflags   = $CSTATIC_NVF $DEBUG_NVF $MOTION_HDF5_CFLAGS
-lflags   = $DEBUG_NVF $MOTION_HDF5_LFLAGS
+cflags   = $CSTATIC_NVF $DEBUG_NVF
+lflags   = $DEBUG_NVF
 preproc  = -w
 
-[rule-configure-hdf5]
-help = Resolve the toolchain's HDF5 Fortran modules and libraries
-rule = bash scripts/configure-hdf5.sh
-
 [installer]
-pre = configure-hdf5
-apt = pkg-config libopenmpi-dev openmpi-bin libhdf5-openmpi-dev
+apt = pkg-config libopenmpi-dev openmpi-bin
 
 [rule-makedoc]
 help   = Build documentation with formal + VitePress
@@ -210,7 +200,7 @@ help   = Perform coverage analysis
 rule_1 = FoBiS.py rule -ex delexe
 rule_2 = FoBiS.py build -mode tests-gnu-debug -coverage
 rule_3 = ./scripts/run_tests.sh --np 1
-rule_4 = rm -f exe/obj/befor64* exe/obj/face* exe/obj/foxy* exe/obj/penf* exe/obj/stringifor*
+rule_4 = rm -f exe/obj/befor64* exe/obj/face* exe/obj/foxy* exe/obj/penf* exe/obj/stringifor* exe/obj/hdfor*
 rule_5 = ./scripts/compute-coverage.sh
 
 [rule-makecoverage-analysis]
@@ -220,9 +210,9 @@ rule_2 = FoBiS.py rule --gcov-analyzer docs/guide/ --gcov-analyzer coverage-anal
 rule_3 = rm -f *.gcov
 
 [scaffold]
-apt_packages    = libopenmpi-dev openmpi-bin libhdf5-openmpi-dev
+apt_packages    = libopenmpi-dev openmpi-bin
 toolchain       = linux-gnu
 fpm             = true
 # LFortran, by the Matrix workflow (scripts/ci/matrix.sh; the LFortran CI of the ecosystem, ~/fortran/lfortran-ci.md),
-# in the full image: Open MPI and a parallel HDF5 with Fortran built with LFortran (/opt/openmpi, /opt/hdf5)
+# in the full image, for its Open MPI built with LFortran (/opt/openmpi)
 matrix          = linux-lfortran

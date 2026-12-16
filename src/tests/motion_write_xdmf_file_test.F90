@@ -6,7 +6,6 @@ use, intrinsic :: iso_fortran_env, only : stderr=>error_unit
 use motion
 use penf
 use stringifor
-use hdf5
 use mpi
 
 implicit none
@@ -26,7 +25,7 @@ type :: domain_object
    integer(I4P)              :: nvscalar=0_I4P                          !< Last index of scalar fields variables.
    integer(I4P)              :: gc=0_I4P                                !< Ghost cells number.
    real(R8P)                 :: time=0._R8P                             !< Time of domain solution.
-   integer(HSIZE_T)          :: nijk(3)=[0_HSIZE_T,0_HSIZE_T,0_HSIZE_T] !< Blocks dimensions.
+   integer(I8P)          :: nijk(3)=[0_I8P,0_I8P,0_I8P] !< Blocks dimensions.
    real(R8P)                 :: dxyz(3)=[0._R8P,0._R8P,0._R8P]          !< Blocks space steps for cartesian uniform grid.
    real(R8P),    allocatable :: dx(:),dy(:),dz(:)                       !< Blocks space steps for cartesian         grid.
    real(R8P),    allocatable :: emin(:,:)                               !< Blocks minimum extents [3,nb].
@@ -53,7 +52,7 @@ contains
    integer(I4P),         intent(in)           :: nv                 !< Number of fields variables.
    integer(I4P),         intent(in)           :: nvscalar           !< Last index of scalar fields variables.
    integer(I4P),         intent(in)           :: gc                 !< Ghost cells number.
-   integer(HSIZE_T),     intent(in)           :: nijk(3)            !< Blocks dimensions.
+   integer(I8P),     intent(in)           :: nijk(3)            !< Blocks dimensions.
    character(*),         intent(in)           :: field_name(nv)     !< Fields names.
    real(R8P),            intent(in)           :: time               !< Time of domain solution.
    real(R8P),            intent(in), optional :: dxyz(3)            !< Blocks space steps for cartesian uniform grids.
@@ -244,7 +243,6 @@ program motion_write_xdmf_file_test
 use motion
 use motion_test_domain_object
 use penf
-use hdf5
 use mpi
 
 implicit none
@@ -260,7 +258,7 @@ call domain_cartesian_uniform%initialize(topology=XH5F_PARAMETERS%XH5F_BLOCK_CAR
                                          nv=33_I4P,                                              &
                                          nvscalar=3_I4P,                                         &
                                          gc=2_I4P,                                               &
-                                         nijk=[16_HSIZE_T,16_HSIZE_T,16_HSIZE_T],                &
+                                         nijk=[16_I8P,16_I8P,16_I8P],                &
                                          field_name=['pressure   ','temperature','density    ',  &
                                                      'velocity_x ','velocity_y ','velocity_z ',  &
                                                      'stress6_1  ','stress6_2  ','stress6_3  ',  &
@@ -283,7 +281,7 @@ call domain_cartesian%initialize(topology=XH5F_PARAMETERS%XH5F_BLOCK_CARTESIAN, 
                                  nv=33_I4P,                                              &
                                  nvscalar=3_I4P,                                         &
                                  gc=2_I4P,                                               &
-                                 nijk=[3_HSIZE_T,4_HSIZE_T,5_HSIZE_T],                   &
+                                 nijk=[3_I8P,4_I8P,5_I8P],                   &
                                  field_name=['pressure   ','temperature','density    ',  &
                                              'velocity_x ','velocity_y ','velocity_z ',  &
                                              'stress6_1  ','stress6_2  ','stress6_3  ',  &
@@ -306,7 +304,7 @@ call domain_curvilinear%initialize(topology=XH5F_PARAMETERS%XH5F_BLOCK_CURVILINE
                                    nv=33_I4P,                                              &
                                    nvscalar=3_I4P,                                         &
                                    gc=2_I4P,                                               &
-                                   nijk=[3_HSIZE_T,4_HSIZE_T,5_HSIZE_T],                   &
+                                   nijk=[3_I8P,4_I8P,5_I8P],                   &
                                    field_name=['pressure   ','temperature','density    ',  &
                                                'velocity_x ','velocity_y ','velocity_z ',  &
                                                'stress6_1  ','stress6_2  ','stress6_3  ',  &
@@ -339,7 +337,7 @@ contains
    type(hdf5_file_object)          :: hdf5          !< HDF5 file handler.
    type(xdmf_file_object)          :: xdmf          !< HDF5 file handler.
    real(R8P)                       :: time          !< Grid time.
-   integer(HSIZE_T), allocatable   :: nd(:)         !< Dataspace datasets dimensions.
+   integer(I8P), allocatable   :: nd(:)         !< Dataspace datasets dimensions.
 
    if (domain%myrank==0_I4P) then
       filename_hdf5 = trim(adjustl(basename))//'-mpi_'//trim(strz(domain%myrank,2))//'.h5'
@@ -515,148 +513,148 @@ contains
       enddo
       ! vector field
       call xh5f%save_block_field(xdmf_field_name = 'velocity',                                         &
-                                 nd              = [3_HSIZE_T,nijk(1),nijk(2),nijk(3)],                &
+                                 nd              = [3_I8P,nijk(1),nijk(2),nijk(3)],                &
                                  field           = field(nvs+1:nvs+3,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,              &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,    &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'velocity')
       call xh5f%save_block_field(xdmf_field_name = 'velocity-R4P',                                                &
-                                 nd              = [3_HSIZE_T,nijk(1),nijk(2),nijk(3)],                           &
+                                 nd              = [3_I8P,nijk(1),nijk(2),nijk(3)],                           &
                                  field           = domain%field_R4P(nvs+1:nvs+3,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                         &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,               &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'velocity-R4P')
       call xh5f%save_block_field(xdmf_field_name = 'velocity-I8P',                                                &
-                                 nd              = [3_HSIZE_T,nijk(1),nijk(2),nijk(3)],                           &
+                                 nd              = [3_I8P,nijk(1),nijk(2),nijk(3)],                           &
                                  field           = domain%field_I8P(nvs+1:nvs+3,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                         &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,               &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'velocity-I8P')
       call xh5f%save_block_field(xdmf_field_name = 'velocity-I4P',                                                &
-                                 nd              = [3_HSIZE_T,nijk(1),nijk(2),nijk(3)],                           &
+                                 nd              = [3_I8P,nijk(1),nijk(2),nijk(3)],                           &
                                  field           = domain%field_I4P(nvs+1:nvs+3,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                         &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,               &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'velocity-I4P')
       call xh5f%save_block_field(xdmf_field_name = 'velocity-I2P',                                                &
-                                 nd              = [3_HSIZE_T,nijk(1),nijk(2),nijk(3)],                           &
+                                 nd              = [3_I8P,nijk(1),nijk(2),nijk(3)],                           &
                                  field           = domain%field_I2P(nvs+1:nvs+3,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                         &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,               &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'velocity-I2P')
       call xh5f%save_block_field(xdmf_field_name = 'velocity-I1P',                                                &
-                                 nd              = [3_HSIZE_T,nijk(1),nijk(2),nijk(3)],                           &
+                                 nd              = [3_I8P,nijk(1),nijk(2),nijk(3)],                           &
                                  field           = domain%field_I1P(nvs+1:nvs+3,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                         &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,               &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'velocity-I1P')
       ! tensor6 field
       call xh5f%save_block_field(xdmf_field_name = 'stress6',                                          &
-                                 nd              = [6_HSIZE_T,nijk(1),nijk(2),nijk(3)],                &
+                                 nd              = [6_I8P,nijk(1),nijk(2),nijk(3)],                &
                                  field           = field(nvs+4:nvs+9,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,              &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,    &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'stress6')
       call xh5f%save_block_field(xdmf_field_name = 'stress6-R4P',                                                 &
-                                 nd              = [6_HSIZE_T,nijk(1),nijk(2),nijk(3)],                           &
+                                 nd              = [6_I8P,nijk(1),nijk(2),nijk(3)],                           &
                                  field           = domain%field_R4P(nvs+4:nvs+9,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                         &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,               &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'stress6-R4P')
       call xh5f%save_block_field(xdmf_field_name = 'stress6-I8P',                                                 &
-                                 nd              = [6_HSIZE_T,nijk(1),nijk(2),nijk(3)],                           &
+                                 nd              = [6_I8P,nijk(1),nijk(2),nijk(3)],                           &
                                  field           = domain%field_I8P(nvs+4:nvs+9,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                         &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,               &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'stress6-I8P')
       call xh5f%save_block_field(xdmf_field_name = 'stress6-I4P',                                                 &
-                                 nd              = [6_HSIZE_T,nijk(1),nijk(2),nijk(3)],                           &
+                                 nd              = [6_I8P,nijk(1),nijk(2),nijk(3)],                           &
                                  field           = domain%field_I4P(nvs+4:nvs+9,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                         &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,               &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'stress6-I4P')
       call xh5f%save_block_field(xdmf_field_name = 'stress6-I2P',                                                 &
-                                 nd              = [6_HSIZE_T,nijk(1),nijk(2),nijk(3)],                           &
+                                 nd              = [6_I8P,nijk(1),nijk(2),nijk(3)],                           &
                                  field           = domain%field_I2P(nvs+4:nvs+9,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                         &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,               &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'stress6-I2P')
       call xh5f%save_block_field(xdmf_field_name = 'stress6-I1P',                                                 &
-                                 nd              = [6_HSIZE_T,nijk(1),nijk(2),nijk(3)],                           &
+                                 nd              = [6_I8P,nijk(1),nijk(2),nijk(3)],                           &
                                  field           = domain%field_I1P(nvs+4:nvs+9,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                         &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,               &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'stress6-I1P')
       ! tensor field
       call xh5f%save_block_field(xdmf_field_name = 'stress',                                             &
-                                 nd              = [9_HSIZE_T,nijk(1),nijk(2),nijk(3)],                  &
+                                 nd              = [9_I8P,nijk(1),nijk(2),nijk(3)],                  &
                                  field           = field(nvs+10:nvs+18,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,      &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'stress')
       call xh5f%save_block_field(xdmf_field_name = 'stress-R4P',                                                    &
-                                 nd              = [9_HSIZE_T,nijk(1),nijk(2),nijk(3)],                             &
+                                 nd              = [9_I8P,nijk(1),nijk(2),nijk(3)],                             &
                                  field           = domain%field_R4P(nvs+10:nvs+18,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                           &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,                 &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'stress-R4P')
       call xh5f%save_block_field(xdmf_field_name = 'stress-I8P',                                                    &
-                                 nd              = [9_HSIZE_T,nijk(1),nijk(2),nijk(3)],                             &
+                                 nd              = [9_I8P,nijk(1),nijk(2),nijk(3)],                             &
                                  field           = domain%field_I8P(nvs+10:nvs+18,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                           &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,                 &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'stress-I8P')
       call xh5f%save_block_field(xdmf_field_name = 'stress-I4P',                                                    &
-                                 nd              = [9_HSIZE_T,nijk(1),nijk(2),nijk(3)],                             &
+                                 nd              = [9_I8P,nijk(1),nijk(2),nijk(3)],                             &
                                  field           = domain%field_I4P(nvs+10:nvs+18,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                           &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,                 &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'stress-I4P')
       call xh5f%save_block_field(xdmf_field_name = 'stress-I2P',                                                    &
-                                 nd              = [9_HSIZE_T,nijk(1),nijk(2),nijk(3)],                             &
+                                 nd              = [9_I8P,nijk(1),nijk(2),nijk(3)],                             &
                                  field           = domain%field_I2P(nvs+10:nvs+18,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                           &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,                 &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'stress-I2P')
       call xh5f%save_block_field(xdmf_field_name = 'stress-I1P',                                                    &
-                                 nd              = [9_HSIZE_T,nijk(1),nijk(2),nijk(3)],                             &
+                                 nd              = [9_I8P,nijk(1),nijk(2),nijk(3)],                             &
                                  field           = domain%field_I1P(nvs+10:nvs+18,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                           &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,                 &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'stress-I1P')
       ! matrix field
       call xh5f%save_block_field(xdmf_field_name = 'matrix',                                        &
-                                 nd              = [12_HSIZE_T,nijk(1),nijk(2),nijk(3)],            &
+                                 nd              = [12_I8P,nijk(1),nijk(2),nijk(3)],            &
                                  field           = field(nvs+19:,1:nijk(1),1:nijk(2),1:nijk(3),b),  &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,           &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF, &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'matrix')
       call xh5f%save_block_field(xdmf_field_name = 'matrix-R4P',                                              &
-                                 nd              = [12_HSIZE_T,nijk(1),nijk(2),nijk(3)],                      &
+                                 nd              = [12_I8P,nijk(1),nijk(2),nijk(3)],                      &
                                  field           = domain%field_R4P(nvs+19:,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                     &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,           &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'matrix-R4P')
       call xh5f%save_block_field(xdmf_field_name = 'matrix-I8P',                                              &
-                                 nd              = [12_HSIZE_T,nijk(1),nijk(2),nijk(3)],                      &
+                                 nd              = [12_I8P,nijk(1),nijk(2),nijk(3)],                      &
                                  field           = domain%field_I8P(nvs+19:,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                     &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,           &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'matrix-I8P')
       call xh5f%save_block_field(xdmf_field_name = 'matrix-I4P',                                              &
-                                 nd              = [12_HSIZE_T,nijk(1),nijk(2),nijk(3)],                      &
+                                 nd              = [12_I8P,nijk(1),nijk(2),nijk(3)],                      &
                                  field           = domain%field_I4P(nvs+19:,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                     &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,           &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'matrix-I4P')
       call xh5f%save_block_field(xdmf_field_name = 'matrix-I2P',                                              &
-                                 nd              = [12_HSIZE_T,nijk(1),nijk(2),nijk(3)],                      &
+                                 nd              = [12_I8P,nijk(1),nijk(2),nijk(3)],                      &
                                  field           = domain%field_I2P(nvs+19:,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                     &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,           &
                                  hdf5_field_name = 'block_'//trim(strz(mynb(1)-1+b,2))//'-'//'matrix-I2P')
       call xh5f%save_block_field(xdmf_field_name = 'matrix-I1P',                                              &
-                                 nd              = [12_HSIZE_T,nijk(1),nijk(2),nijk(3)],                      &
+                                 nd              = [12_I8P,nijk(1),nijk(2),nijk(3)],                      &
                                  field           = domain%field_I1P(nvs+19:,1:nijk(1),1:nijk(2),1:nijk(3),b), &
                                  field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,                     &
                                  field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,           &

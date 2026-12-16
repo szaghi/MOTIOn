@@ -11,11 +11,9 @@ title: Installation
 | GNU gfortran | 16.2.0 (CI) |
 | NVIDIA nvfortran | 26.9 (tested) |
 | MPI implementation | any standard |
-| HDF5 (Fortran + parallel) | 2.3.0 in CI, 1.10.10 in the Ubuntu 24.04 installer test |
 
-Use HDF5 built with the same Fortran compiler and MPI as MOTIOn. The full
-[`fortran-toolchains` images](https://szaghi.github.io/fortran-toolchains/reference/images) provide it under
-`/opt/hdf5`. On other systems, select the HDF5 installation as described below.
+No HDF5 library is needed: MOTIOn's HDF5 files are read and written by [HDFor](https://github.com/szaghi/HDFor), in Fortran, compiled with
+it. The files are the same as before, for h5dump, h5py and ParaView.
 
 ## One-line install
 
@@ -27,16 +25,11 @@ It installs the latest release into `~/.local` with the build system you choose 
 (`--build fobis|fpm`: a menu asks when you do not say), one install per compiler (`lib/motion/<compiler>-<version>/`,
 `include/motion/<compiler>-<version>/`), and makes it usable through pkg-config (`motion`, with
 `PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig`). The release carries the Fortran dependencies (PENF, StringiFor, FoXy,
-BeFoR64, FACE). The FoBiS installer discovers the toolchain's HDF5 through `HDF5_ROOT`, `hdf5_fortran.pc`,
-or the parallel HDF5 wrapper `h5pfc`. For fpm with a custom HDF5, put its pkg-config directory on
-`PKG_CONFIG_PATH` before installing. Use the same HDF5 when linking your program:
+BeFoR64, FACE, HDFor). Then:
 
 ```bash
-mpifort my_program.F90 $(pkg-config --static --cflags --libs motion hdf5_fortran) -o my_program
+mpifort my_program.F90 $(pkg-config --cflags --libs motion) -o my_program
 ```
-
-On Debian or Ubuntu systems where the HDF5 Fortran flags come from the wrapper, use
-`h5pfc -shlib my_program.F90 $(pkg-config --cflags --libs motion) -o my_program`.
 
 Pass options after `bash -s --`, e.g. `... | bash -s -- --build fpm --prefix /opt/motion`; `--help` lists them all,
 `--uninstall` removes the install. The installer is FoBiS's
@@ -65,11 +58,12 @@ The dependencies are placed under `src/third_party/`:
 | [FoXy](https://github.com/szaghi/FoXy) | Fortran XML generation (used by the XDMF layer) |
 | [BeFoR64](https://github.com/szaghi/BeFoR64) | Base64 encoding |
 | [FACE](https://github.com/szaghi/FACE) | ANSI terminal colors |
+| [HDFor](https://github.com/szaghi/HDFor) | HDF5 files, without the HDF5 library |
 
 ## As a FoBiS dependency
 
-Declare MOTIOn and its own dependencies (`fobis fetch` is not transitive) in the `fobos` of your project; MPI and a
-parallel HDF5 with the Fortran API are yours:
+Declare MOTIOn and its own dependencies (`fobis fetch` is not transitive) in the `fobos` of your project; MPI is
+yours:
 
 ```ini
 [dependencies]
@@ -79,6 +73,7 @@ StringiFor = https://github.com/szaghi/StringiFor :: branch=master
 FoXy       = https://github.com/szaghi/FoXy :: branch=master
 BeFoR64    = https://github.com/szaghi/BeFoR64 :: branch=master
 FACE       = https://github.com/szaghi/FACE :: branch=master
+HDFor      = https://github.com/szaghi/HDFor :: tag=v0.1.1 :: src=src/lib
 MOTIOn     = https://github.com/szaghi/MOTIOn :: branch=main
 ```
 
@@ -94,20 +89,11 @@ fobis fetch --update   # update the fetched ones (git fetch and checkout again),
 MOTIOn = { git = "https://github.com/szaghi/MOTIOn", branch = "main" }
 ```
 
-MOTIOn's `fpm.toml` asks fpm for the `mpi` and `hdf5` metapackages: a parallel HDF5 that pkg-config finds as
-`hdf5_fortran`.
+MOTIOn's `fpm.toml` asks fpm for the `mpi` metapackage, and fetches HDFor by itself.
 
 ## Build with FoBiS.py
 
-The toolchain images already match the FoBiS defaults. Elsewhere, load the compiler and MPI wrapper, then run:
-
-```bash
-fobis rule --ex configure-hdf5
-```
-
-Set `HDF5_ROOT` to select an installation explicitly. With no prefix, discovery uses `hdf5_fortran.pc`
-from `PKG_CONFIG_PATH` or `h5pfc` from `PATH`. The command saves the flags in `fobos-hdf5.local`.
-Regenerate it and start from a clean build directory when changing compiler or HDF5.
+Load the compiler and its MPI wrapper.
 
 [FoBiS.py](https://github.com/szaghi/FoBiS) is the build system. Install it with pip if not already present:
 
@@ -162,7 +148,7 @@ Compiled test executables are placed in `./exe/`.
 
 ### NVIDIA Fortran
 
-Use HDF5 built with nvfortran and the corresponding MPI wrapper, then select an `nvf` mode:
+With the MPI wrapper of nvfortran in `PATH`, select an `nvf` mode:
 
 ```bash
 FoBiS.py build -mode tests-nvf
@@ -181,15 +167,4 @@ FoBiS.py rule -ex deldoc    # delete generated docs
 ```bash
 FoBiS.py rule -ex makecoverage          # build + run + gcov
 FoBiS.py rule -ex makecoverage-analysis # also save markdown reports
-```
-
-### Building HDF5 from source
-
-If you need a custom HDF5 build (different compiler version, different options), use the provided helper:
-
-```bash
-./scripts/hdf5_build.sh -get -build -sdk GNU
-# Options: -sdk GNU | NVF
-#          -hdf5 <path>   override HDF5 source path
-#          -lsrc <path>   override library source path
 ```
