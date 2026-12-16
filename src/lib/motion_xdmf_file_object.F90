@@ -2,8 +2,8 @@
 module motion_xdmf_file_object
 !< MOTIOn, XDMF file object class.
 
+use motion_error_object
 use motion_file_abst_object
-use, intrinsic :: iso_fortran_env, only : stderr=>error_unit
 use foxy
 use penf
 use stringifor
@@ -118,7 +118,7 @@ type, extends(file_base_object) :: xdmf_file_object
    integer(I4P)   :: xml=0_I4P        !< XML Logical unit.
    type(xml_tag)  :: tag              !< XML tags handler.
    logical        :: is_async=.false. !< Asyncronous saving.
-   logical, private :: is_readonly=.false. !< Opened for reading.
+   logical :: is_readonly=.false. !< Opened for reading.
    character(:), allocatable :: async_tags           !< Asyncronous tags data, only `1:async_tags_len` is meaningful.
    integer(I8P)              :: async_tags_len=0_I8P !< Asyncronous tags data length, bytes used in `async_tags`.
    type(xml_file) :: dom              !< XMDF file parsed as linearized DOM.
@@ -161,7 +161,17 @@ type, extends(file_base_object) :: xdmf_file_object
       procedure, pass(self) :: write_tag              !< Write tag.
       ! MPI methods
       procedure, pass(self) :: gather_async_tags !< Gather async tags.
-      ! private methods
+      procedure, pass(self) :: give_up !< Close the file as it is, after a failure.
+      ! private methods: they note the failures, the public ones return them
+      procedure, pass(self), private :: put_end_tag
+      procedure, pass(self), private :: put_self_closing_tag
+      procedure, pass(self), private :: put_start_tag
+      procedure, pass(self), private :: put_tag
+      procedure, pass(self), private :: put_async_tags
+      procedure, pass(self), private :: put_header_tag
+      procedure, pass(self), private :: join_async_tags
+      procedure, pass(self), private :: note_io
+      procedure, pass(self), private :: can_write
       procedure, pass(self), private :: append_async_tags !< Append a tag to the async tags buffer.
 endtype xdmf_file_object
 
@@ -177,24 +187,33 @@ contains
    endfunction new
 
    ! files methods
-   subroutine close_file(self)
-   !< Close XDMF file.
-   class(xdmf_file_object), intent(inout) :: self !< File handler.
-   integer(I4P) :: close_error
+   subroutine close_file(self, error)
+   !< Close XDMF file. With `error` all the processes of the communicator call it, and all have the error of any of them.
+   class(xdmf_file_object), intent(inout)         :: self  !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
+   integer(I4P)                                   :: io    !< IO status.
 
-   if (self%is_async.or.self%xml==0_I4P) return
-   if (.not.self%is_readonly) call self%write_end_tag(name='Xdmf')
-   close(unit=self%xml, iostat=close_error)
-   self%xml = 0_I4P
-   if (self%error==0_I4P) self%error = close_error
+   if (.not.self%is_async .and. self%xml /= 0_I4P) then
+      if (.not.self%is_readonly) call self%put_end_tag(name='Xdmf')
+      close(unit=self%xml, iostat=io)
+      self%xml = 0_I4P
+      call self%note_io(io)
+   endif
+   if (present(error) .and. .not.self%is_readonly) call self%agree
+   call self%conclude(error)
    endsubroutine close_file
 
-   subroutine open_file(self, filename, act)
-   !< Open XDMF file.
+   subroutine open_file(self, filename, act, comm, error)
+   !< Open XDMF file: the first process of the communicator does, for all.
+   !<
+   !< With `error` all of them call it, and all have the error of any of them; a file to read is of each process alone.
    class(xdmf_file_object), intent(inout)        :: self     !< File handler.
    character(*),            intent(in)           :: filename !< File name.
    character(*),            intent(in), optional :: act      !< File action ['readonly, overwrite'...].
+   integer(I4P),            intent(in), optional :: comm     !< MPI communicator, MPI_COMM_WORLD by default.
+   type(motion_error),      intent(out), optional :: error   !< The error: without it a failure stops the program.
    character(:), allocatable                     :: act_     !< File action, local var.
+   integer(I4P)                                  :: io       !< IO status.
 
    act_ = FILE_PARAMETERS%FILE_ACTION_READONLY ; if (present(act)) act_ = trim(adjustl(act))
    ! reset file handler
@@ -202,7 +221,8 @@ contains
    type is(xdmf_file_object)
       self = xdmf_file_object()
    endselect
-   call self%file_base_object%initialize
+   call self%file_base_object%initialize(comm=comm)
+   io = 0_I4P
    self%async_tags = ''
    self%async_tags_len = 0_I8P
    self%filename = trim(adjustl(filename))
@@ -213,15 +233,14 @@ contains
       select case(act_)
       case(FILE_PARAMETERS%FILE_ACTION_READONLY)
          ! open file in readonly, exit fail if it does not exist
-         call self%parse_file(filename=self%filename%chars())
-         if (self%error/=0_I4P) return
-         open(newunit=self%xml,           &
+         call self%dom%parse(filename=self%filename%chars(), iostat=io)
+         if (io == 0_I4P) open(newunit=self%xml,           &
               file=self%filename%chars(), &
               form='UNFORMATTED',         &
               access='STREAM',            &
               action='READ',              &
               status='OLD',               &
-              iostat=self%error)
+              iostat=io)
       case(FILE_PARAMETERS%FILE_ACTION_OVERWRITE)
          ! create new file, overwrite if already exist
          open(newunit=self%xml,           &
@@ -230,7 +249,7 @@ contains
               access='STREAM',            &
               action='WRITE',             &
               status='REPLACE',           &
-              iostat=self%error)
+              iostat=io)
       case(FILE_PARAMETERS%FILE_ACTION_NEWFILE)
          ! create new file, exit fail if already exist
          open(newunit=self%xml,           &
@@ -239,35 +258,54 @@ contains
               access='STREAM',            &
               action='WRITE',             &
               status='NEW',               &
-              iostat=self%error)
+              iostat=io)
       case default
-         write(stderr, '(A)') 'error: file action "'//act_//'" is unknown'
-         call MPI_FINALIZE(self%error)
-         stop
+         call self%note(MOTION_ERROR_ARGUMENT, 'file action "'//act_//'" is unknown')
       endselect
    endif
-   if (.not.self%is_readonly.and.self%error==0_I4P) call self%write_header_tag
+   if (io /= 0_I4P) then
+      self%xml = 0_I4P
+      call self%note(MOTION_ERROR_OPEN, self%filename%chars()//': cannot be opened')
+   endif
+   if (present(error) .and. .not.self%is_readonly) call self%agree
+   if (.not.self%is_readonly .and. (self%is_async .or. self%xml /= 0_I4P)) call self%put_header_tag
+   call self%conclude(error)
    endsubroutine open_file
 
-   subroutine parse_file(self, filename)
-   !< Parse XDMF file.
-   class(xdmf_file_object), intent(inout) :: self     !< File handler.
-   character(*),            intent(in)    :: filename !< File name.
+   subroutine give_up(self)
+   !< Close the file as it is, after a failure.
+   class(xdmf_file_object), intent(inout) :: self !< File handler.
+   integer(I4P)                           :: io   !< IO status.
 
-   call self%dom%parse(filename=filename, iostat=self%error)
+   if (.not.self%is_async .and. self%xml /= 0_I4P) close(unit=self%xml, iostat=io)
+   self%xml = 0_I4P
+   endsubroutine give_up
+
+   subroutine parse_file(self, filename, error)
+   !< Parse XDMF file.
+   class(xdmf_file_object), intent(inout)         :: self     !< File handler.
+   character(*),            intent(in)            :: filename !< File name.
+   type(motion_error),      intent(out), optional :: error    !< The error: without it a failure stops the program.
+   integer(I4P)                                   :: io       !< IO status.
+
+   call self%dom%parse(filename=filename, iostat=io)
+   if (io /= 0_I4P) call self%note(MOTION_ERROR_OPEN, trim(filename)//': cannot be read')
+   call self%conclude(error)
    endsubroutine parse_file
 
    ! XDMF tag methods
    ! attribute tag
-   subroutine close_attribute_tag(self)
+   subroutine close_attribute_tag(self, error)
    !< Close `Attribute` tag.
    class(xdmf_file_object), intent(inout) :: self !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
 
-   call self%write_end_tag(name='Attribute')
+   call self%put_end_tag(name='Attribute')
+   call self%conclude(error)
    endsubroutine close_attribute_tag
 
    subroutine open_attribute_tag(self,attribute_name,attribute_center,attribute_type,attribute_item_type, &
-                                 element_family,element_degree,element_cell)
+                                 element_family,element_degree,element_cell, error)
    !< Open `Attribute` tag.
    !< @NOTE Attribute tag has the following attributes:
    !< ```
@@ -282,6 +320,7 @@ contains
    !< ElementCell   (no default) | interval | triangle | tetrahedron | quadrilateral | hexahedron
    !< ```
    class(xdmf_file_object), intent(inout)        :: self                !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
    character(*),            intent(in), optional :: attribute_name      !< Attribute name.
    character(*),            intent(in), optional :: attribute_center    !< Attribute center.
    character(*),            intent(in), optional :: attribute_type      !< Attribute type.
@@ -298,7 +337,8 @@ contains
                if (present(element_family     )) attr = attr//' ElementFamily="'//trim(adjustl(element_family     ))//'"'
                if (present(element_degree     )) attr = attr//' ElementDegree="'//trim(adjustl(element_degree     ))//'"'
                if (present(element_cell       )) attr = attr//' ElementCell="'  //trim(adjustl(element_cell       ))//'"'
-   call self%write_start_tag(name='Attribute', attributes=attr)
+   call self%put_start_tag(name='Attribute', attributes=attr)
+   call self%conclude(error)
    endsubroutine open_attribute_tag
 
    ! dataitem tag
@@ -390,9 +430,10 @@ contains
                                  number_format,    &
                                  endian,           &
                                  compression,      &
-                                 seek)
+                                 seek, error)
    !< Write `DataItem` tag.
    class(xdmf_file_object), intent(inout)        :: self             !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
    character(*),            intent(in)           :: content          !< Data item content.
    character(*),            intent(in), optional :: item_type        !< Item type.
    character(*),            intent(in), optional :: item_dimensions  !< Item dimensions, external given.
@@ -412,45 +453,58 @@ contains
                                  endian           = endian,           &
                                  compression      = compression,      &
                                  seek             = seek)
-   call self%write_tag(name='DataItem', attributes=attr, content=content)
+   call self%put_tag(name='DataItem', attributes=attr, content=content)
+   call self%conclude(error)
    endsubroutine write_dataitem_tag
 
    ! domain tag
-   subroutine close_domain_tag(self)
+   subroutine close_domain_tag(self, error)
    !< Close `Domain` tag.
    class(xdmf_file_object), intent(inout) :: self !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
 
-   if (self%is_readonly) return
+   if (self%is_readonly) then
+      call self%conclude(error)
+      return
+   endif
    if (.not.self%is_async) then
-      call self%write_end_tag(name='Domain')
+      call self%put_end_tag(name='Domain')
    else
       ! in asyncronous mode do not for Domain tag, only update indent number
       self%indent = self%indent - 2
    endif
+   call self%conclude(error)
    endsubroutine close_domain_tag
 
-   subroutine open_domain_tag(self)
+   subroutine open_domain_tag(self, error)
    !< Open `Domain` tag.
    class(xdmf_file_object), intent(inout) :: self !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
 
-   if (self%is_readonly) return
+   if (self%is_readonly) then
+      call self%conclude(error)
+      return
+   endif
    if (.not.self%is_async) then
-      call self%write_start_tag(name='Domain')
+      call self%put_start_tag(name='Domain')
    else
       ! in asyncronous mode do not for Domain tag, only update indent number
       self%indent = self%indent + 2
    endif
+   call self%conclude(error)
    endsubroutine open_domain_tag
 
    ! geometry tag
-   subroutine close_geometry_tag(self)
+   subroutine close_geometry_tag(self, error)
    !< Close `Geometry` tag.
    class(xdmf_file_object), intent(inout) :: self !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
 
-   call self%write_end_tag(name='Geometry')
+   call self%put_end_tag(name='Geometry')
+   call self%conclude(error)
    endsubroutine close_geometry_tag
 
-   subroutine open_geometry_tag(self, geometry_type)
+   subroutine open_geometry_tag(self, geometry_type, error)
    !< Open `Geometry` tag.
    !< @NOTE Geometry type has the following values:
    !< ```
@@ -462,17 +516,20 @@ contains
    !< ORIGIN_DXDY - Four Values : Ox,Oy + Dx,Dy
    !< ```
    class(xdmf_file_object), intent(inout)        :: self           !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
    character(*),            intent(in), optional :: geometry_type  !< Geometry type.
    character(:), allocatable                     :: attr           !< Attributes list.
 
    attr = '' ; if (present(geometry_type)) attr = 'Type="'//trim(adjustl(geometry_type))//'"'
-   call self%write_start_tag(name='Geometry', attributes=attr)
+   call self%put_start_tag(name='Geometry', attributes=attr)
+   call self%conclude(error)
    endsubroutine open_geometry_tag
 
    ! grid tag
-   subroutine close_grid_tag(self, grid_type)
+   subroutine close_grid_tag(self, grid_type, error)
    !< Close `Grid` tag.
    class(xdmf_file_object), intent(inout)        :: self       !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
    character(*),            intent(in), optional :: grid_type  !< Grid type.
    character(:), allocatable                     :: grid_type_ !< Grid type, local var.
 
@@ -483,13 +540,14 @@ contains
          self%indent = self%indent - 2
       endif
       ! close asyncrounous collection of master MPI process, gather async tags before closing
-      call self%gather_async_tags
-      if (self%myrank==0_I4P) call self%write_async_tags(async_tags=self%async_tags(1:self%async_tags_len))
+      call self%join_async_tags
+      if (self%myrank==0_I4P) call self%put_async_tags(async_tags=self%async_tags(1:self%async_tags_len))
    endif
-   call self%write_end_tag(name='Grid')
+   call self%put_end_tag(name='Grid')
+   call self%conclude(error)
    endsubroutine close_grid_tag
 
-   subroutine open_grid_tag(self, grid_name, grid_type, grid_collection_type, grid_section)
+   subroutine open_grid_tag(self, grid_name, grid_type, grid_collection_type, grid_section, error)
    !< Open `Grid` tag.
    !< @NOTE Grid tag has the following attributes:
    !< ```
@@ -500,6 +558,7 @@ contains
    !< Section         DataItem | All  (Only Meaningful if GridType="Subset")
    !< ```
    class(xdmf_file_object), intent(inout)        :: self                 !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
    character(*),            intent(in), optional :: grid_name            !< Grid name.
    character(*),            intent(in), optional :: grid_type            !< Grid type.
    character(*),            intent(in), optional :: grid_collection_type !< Grid collection type.
@@ -512,6 +571,7 @@ contains
       if (self%is_async) then
          ! asyncrounous collection of async MPI process, just update indent
          self%indent = self%indent + 2
+         call self%conclude(error)
          return
       else
          ! asyncrounous collection of master MPI process, convert grid type to standard collection
@@ -522,7 +582,8 @@ contains
                if (present(grid_type           )) attr = attr//' GridType="'      //trim(adjustl(grid_type_          ))//'"'
                if (present(grid_collection_type)) attr = attr//' CollectionType="'//trim(adjustl(grid_collection_type))//'"'
                if (present(grid_section        )) attr = attr//' Section="'       //trim(adjustl(grid_section        ))//'"'
-   call self%write_start_tag(name='Grid', attributes=attr)
+   call self%put_start_tag(name='Grid', attributes=attr)
+   call self%conclude(error)
    endsubroutine open_grid_tag
 
    ! async tags
@@ -548,9 +609,9 @@ contains
    if (self%async_tags_len + n > capacity) then
       wanted = max(2_I8P * capacity, self%async_tags_len + n, ASYNC_TAGS_CHUNK)
       if (wanted > ASYNC_TAGS_MAX) then
-         write(stderr, '(A)') 'error: asyncronous XDMF tags of MPI process '//trim(str(self%myrank))//' exceed '// &
-                              trim(str(ASYNC_TAGS_MAX))//' bytes, they cannot be gathered by MPI'
-         call MPI_ABORT(MPI_COMM_WORLD, 1_I4P, self%error)
+         call self%note(MOTION_ERROR_TOO_LARGE, 'the XDMF tags of a process exceed '//trim(str(ASYNC_TAGS_MAX))// &
+                                                ' bytes, they cannot be gathered by MPI')
+         return
       endif
       allocate(character(len=wanted) :: buffer)
       if (self%async_tags_len > 0_I8P) buffer(1:self%async_tags_len) = self%async_tags(1:self%async_tags_len)
@@ -561,30 +622,37 @@ contains
    self%async_tags_len = self%async_tags_len + n
    endsubroutine append_async_tags
 
-   subroutine write_async_tags(self, async_tags)
+   subroutine put_async_tags(self, async_tags)
    !< Write async tags of other (not mine...) processes.
    class(xdmf_file_object), intent(inout) :: self       !< File handler.
    character(*),            intent(in)    :: async_tags !< Asyncronous tags data.
+   integer(I4P)                           :: io         !< IO status.
 
-   write(unit=self%xml, iostat=self%error) async_tags
-   endsubroutine write_async_tags
+   if (.not.self%can_write()) return
+   write(unit=self%xml, iostat=io) async_tags
+   call self%note_io(io)
+   endsubroutine put_async_tags
 
    ! header tag
-   subroutine write_header_tag(self)
+   subroutine put_header_tag(self)
    !< Write header tag.
    class(xdmf_file_object), intent(inout) :: self   !< File handler.
    type(string)                           :: buffer !< Buffer string.
+   integer(I4P)                           :: io     !< IO status.
 
+   if (.not.self%can_write()) return
    if (.not.self%is_async) then
       buffer =         '<?xml version="1.0" encoding="utf-8"?>'//NL
       buffer = buffer//'<Xdmf xmlns:xi="http://www.w3.org/2001/XInclude" Version="3.0">'
-      write(unit=self%xml, iostat=self%error) buffer//NL
+      write(unit=self%xml, iostat=io) buffer//NL
+      call self%note_io(io)
    endif
    self%indent = 2
-   endsubroutine write_header_tag
+   endsubroutine put_header_tag
 
    ! topolgy tag
-   subroutine write_time_tag(self,time_value,time_type,time_dimensions,time_number_type,time_number_precision,time_number_format)
+   subroutine write_time_tag(self,time_value,time_type,time_dimensions,time_number_type,time_number_precision,time_number_format, &
+                             error)
    !< Write `Time` tag.
    !< @NOTE Time tag has the following attributes:
    !< ```
@@ -593,6 +661,7 @@ contains
    !< Value     (no default - Only valid for TimeType="Single")
    !< ```
    class(xdmf_file_object), intent(inout)        :: self                  !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
    character(*),            intent(in)           :: time_value            !< Time value.
    character(*),            intent(in), optional :: time_type             !< Time type.
    character(*),            intent(in), optional :: time_dimensions       !< Time (list) dimensions.
@@ -603,20 +672,21 @@ contains
 
    time_type_ = XDMF_PARAMETERS%XDMF_TIME_TYPE_SINGLE ; if (present(time_type)) time_type_ = trim(adjustl(time_type))
    if (time_type_==XDMF_PARAMETERS%XDMF_TIME_TYPE_SINGLE) then
-      call self%write_self_closing_tag(name='Time', attributes='Value="'//trim(adjustl(time_value))//'"')
+      call self%put_self_closing_tag(name='Time', attributes='Value="'//trim(adjustl(time_value))//'"')
    else
-      call self%write_start_tag(name='Time', attributes='TimeType="'//time_type_//'"')
-      call self%write_dataitem_tag(content          = time_value,            &
-                                   item_dimensions  = time_dimensions,       &
-                                   number_type      = time_number_type,      &
-                                   number_precision = time_number_precision, &
-                                   number_format    = time_number_format)
-      call self%write_end_tag(name='Time')
+      call self%put_start_tag(name='Time', attributes='TimeType="'//time_type_//'"')
+      call self%put_tag(name='DataItem', content=time_value,                                     &
+                        attributes=self%dataitem_tag_attr(item_dimensions  = time_dimensions,       &
+                                                          number_type      = time_number_type,      &
+                                                          number_precision = time_number_precision, &
+                                                          number_format    = time_number_format))
+      call self%put_end_tag(name='Time')
    endif
+   call self%conclude(error)
    endsubroutine write_time_tag
 
    ! topolgy tag
-   subroutine write_topology_tag(self, topology_type, topology_dimensions)
+   subroutine write_topology_tag(self, topology_type, topology_dimensions, error)
    !< Write `Topology` tag.
    !< @NOTE Topology tag has the following attributes:
    !< ```
@@ -636,12 +706,14 @@ contains
    !< Order            each cell type has its own default
    !< ```
    class(xdmf_file_object), intent(inout) :: self                !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
    character(*),            intent(in)    :: topology_type       !< Topology type.
    character(*),            intent(in)    :: topology_dimensions !< Topology dimensions.
 
-   call self%write_self_closing_tag(name='Topology', &
+   call self%put_self_closing_tag(name='Topology', &
                                     attributes='Type="'//trim(adjustl(topology_type))//'" '//&
                                                'Dimensions="'//trim(adjustl(topology_dimensions))//'"')
+   call self%conclude(error)
    endsubroutine write_topology_tag
 
    ! generic tag methods
@@ -658,68 +730,170 @@ contains
    tag_str = self%tag%stringify(is_indented=.true., is_content_indented=.true.)
    endfunction tag_str
 
-   subroutine write_end_tag(self, name)
+   subroutine put_end_tag(self, name)
    !< Write `</tag_name>` end tag.
    class(xdmf_file_object), intent(inout) :: self !< File handler.
    character(*),            intent(in)    :: name !< Tag name.
+   integer(I4P) :: io !< IO status.
 
+   if (.not.self%can_write()) return
    self%indent = self%indent - 2
    self%tag = xml_tag(name=name, indent=self%indent)
    if (.not.self%is_async) then
-      call self%tag%write(unit=self%xml, iostat=self%error, is_indented=.true., end_record=NL, only_end=.true.)
+      call self%tag%write(unit=self%xml, iostat=io, is_indented=.true., end_record=NL, only_end=.true.)
+      call self%note_io(io)
    else
       call self%append_async_tags(tag_text=self%tag%stringify(is_indented=.true., only_end=.true.))
    endif
-   endsubroutine write_end_tag
+   endsubroutine put_end_tag
 
-   subroutine write_self_closing_tag(self, name, attributes)
+   subroutine put_self_closing_tag(self, name, attributes)
    !< Write `<tag_name.../>` self closing tag.
    class(xdmf_file_object), intent(inout)        :: self       !< File handler.
    character(*),            intent(in)           :: name       !< Tag name.
    character(*),            intent(in), optional :: attributes !< Tag attributes.
+   integer(I4P) :: io !< IO status.
 
+   if (.not.self%can_write()) return
    self%tag = xml_tag(name=name, attributes_stream=attributes, sanitize_attributes_value=.true., indent=self%indent, &
                       is_self_closing=.true.)
    if (.not.self%is_async) then
-      call self%tag%write(unit=self%xml, iostat=self%error, is_indented=.true., end_record=NL)
+      call self%tag%write(unit=self%xml, iostat=io, is_indented=.true., end_record=NL)
+      call self%note_io(io)
    else
       call self%append_async_tags(tag_text=self%tag%stringify(is_indented=.true.))
    endif
-   endsubroutine write_self_closing_tag
+   endsubroutine put_self_closing_tag
 
-   subroutine write_start_tag(self, name, attributes)
+   subroutine put_start_tag(self, name, attributes)
    !< Write `<tag_name...>` start tag.
    class(xdmf_file_object), intent(inout)        :: self       !< File handler.
    character(*),            intent(in)           :: name       !< Tag name.
    character(*),            intent(in), optional :: attributes !< Tag attributes.
+   integer(I4P) :: io !< IO status.
 
+   if (.not.self%can_write()) return
    self%tag = xml_tag(name=name, attributes_stream=attributes, sanitize_attributes_value=.true., indent=self%indent)
    if (.not.self%is_async) then
-      call self%tag%write(unit=self%xml, iostat=self%error, is_indented=.true., end_record=NL, only_start=.true.)
+      call self%tag%write(unit=self%xml, iostat=io, is_indented=.true., end_record=NL, only_start=.true.)
+      call self%note_io(io)
    else
       call self%append_async_tags(tag_text=self%tag%stringify(is_indented=.true., only_start=.true.))
    endif
    self%indent = self%indent + 2
-   endsubroutine write_start_tag
+   endsubroutine put_start_tag
 
-   subroutine write_tag(self, name, attributes, content)
+   subroutine put_tag(self, name, attributes, content)
    !< Write `<tag_name...>...</tag_name>` tag.
    class(xdmf_file_object), intent(inout)        :: self       !< File handler.
    character(*),            intent(in)           :: name       !< Tag name.
    character(*),            intent(in), optional :: attributes !< Tag attributes.
    character(*),            intent(in), optional :: content    !< Tag content.
+   integer(I4P) :: io !< IO status.
 
+   if (.not.self%can_write()) return
    self%tag = xml_tag(name=name, attributes_stream=attributes, sanitize_attributes_value=.true., content=content, &
                       indent=self%indent)
    if (.not.self%is_async) then
-      call self%tag%write(unit=self%xml, iostat=self%error, is_indented=.true., is_content_indented=.true., end_record=NL)
+      call self%tag%write(unit=self%xml, iostat=io, is_indented=.true., is_content_indented=.true., end_record=NL)
+      call self%note_io(io)
    else
       call self%append_async_tags(tag_text=self%tag%stringify(is_indented=.true., is_content_indented=.true.))
    endif
+   endsubroutine put_tag
+
+   ! public writers of tags
+   subroutine write_async_tags(self, async_tags, error)
+   !< Write async tags of other (not mine...) processes.
+   class(xdmf_file_object), intent(inout)         :: self       !< File handler.
+   character(*),            intent(in)            :: async_tags !< Asyncronous tags data.
+   type(motion_error),      intent(out), optional :: error      !< The error: without it a failure stops the program.
+
+   call self%put_async_tags(async_tags=async_tags)
+   call self%conclude(error)
+   endsubroutine write_async_tags
+
+   subroutine write_header_tag(self, error)
+   !< Write header tag.
+   class(xdmf_file_object), intent(inout)         :: self  !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
+
+   call self%put_header_tag
+   call self%conclude(error)
+   endsubroutine write_header_tag
+
+   subroutine write_end_tag(self, name, error)
+   !< Write `</tag_name>` end tag.
+   class(xdmf_file_object), intent(inout)         :: self  !< File handler.
+   character(*),            intent(in)            :: name  !< Tag name.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
+
+   call self%put_end_tag(name=name)
+   call self%conclude(error)
+   endsubroutine write_end_tag
+
+   subroutine write_self_closing_tag(self, name, attributes, error)
+   !< Write `<tag_name.../>` self closing tag.
+   class(xdmf_file_object), intent(inout)         :: self       !< File handler.
+   character(*),            intent(in)            :: name       !< Tag name.
+   character(*),            intent(in),  optional :: attributes !< Tag attributes.
+   type(motion_error),      intent(out), optional :: error      !< The error: without it a failure stops the program.
+
+   call self%put_self_closing_tag(name=name, attributes=attributes)
+   call self%conclude(error)
+   endsubroutine write_self_closing_tag
+
+   subroutine write_start_tag(self, name, attributes, error)
+   !< Write `<tag_name...>` start tag.
+   class(xdmf_file_object), intent(inout)         :: self       !< File handler.
+   character(*),            intent(in)            :: name       !< Tag name.
+   character(*),            intent(in),  optional :: attributes !< Tag attributes.
+   type(motion_error),      intent(out), optional :: error      !< The error: without it a failure stops the program.
+
+   call self%put_start_tag(name=name, attributes=attributes)
+   call self%conclude(error)
+   endsubroutine write_start_tag
+
+   subroutine write_tag(self, name, attributes, content, error)
+   !< Write `<tag_name...>...</tag_name>` tag.
+   class(xdmf_file_object), intent(inout)         :: self       !< File handler.
+   character(*),            intent(in)            :: name       !< Tag name.
+   character(*),            intent(in),  optional :: attributes !< Tag attributes.
+   character(*),            intent(in),  optional :: content    !< Tag content.
+   type(motion_error),      intent(out), optional :: error      !< The error: without it a failure stops the program.
+
+   call self%put_tag(name=name, attributes=attributes, content=content)
+   call self%conclude(error)
    endsubroutine write_tag
 
+   subroutine gather_async_tags(self, error)
+   !< Gather async tags: all the processes of the communicator call it.
+   class(xdmf_file_object), intent(inout)         :: self  !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
+
+   call self%join_async_tags
+   call self%conclude(error)
+   endsubroutine gather_async_tags
+
+   function can_write(self)
+   !< Return true if tags can be written: to the file, or to the tags that the first process will gather. If not, it is noted.
+   class(xdmf_file_object), intent(inout) :: self      !< File handler.
+   logical                                :: can_write !< Tags can be written.
+
+   can_write = self%is_async .or. self%xml /= 0_I4P
+   if (.not.can_write) call self%note(MOTION_ERROR_STATE, 'the XDMF file is not open')
+   endfunction can_write
+
+   subroutine note_io(self, io)
+   !< Note the failure of a write to the XDMF file.
+   class(xdmf_file_object), intent(inout) :: self !< File handler.
+   integer(I4P),            intent(in)    :: io   !< IO status.
+
+   if (io /= 0_I4P) call self%note(MOTION_ERROR_IO, self%filename%chars()//': cannot be written')
+   endsubroutine note_io
+
    ! MPI methods
-   subroutine gather_async_tags(self)
+   subroutine join_async_tags(self)
    !< Gather async tags.
    !< @NOTE master process (myrank==0) gather the asyncronous tags of other MPI procs and save them
    !< into its own async_tags string.
@@ -729,6 +903,8 @@ contains
    integer(I4P), allocatable              :: recvcounts(:)      !< Size of chars from other processes.
    integer(I4P), allocatable              :: offset(:)          !< Offset in receive buffer.
    character(:), allocatable              :: recvbuf            !< Receive buffer.
+   integer(I8P)                           :: my_len             !< Length of my async tags, 64 bits.
+   integer(I4P)                           :: mpi_error_         !< MPI status.
    integer(I4P)                           :: i                  !< Counter.
 
    if (.not.allocated(self%async_tags)) then ! nothing has been appended, normalize the buffer
@@ -738,27 +914,24 @@ contains
 
    if (self%procs_number==1) return ! no multi MPI procs, nothing to gather
 
-   call MPI_BARRIER(MPI_COMM_WORLD, self%error) ! all MPI procs must close their XDMF async tags
+   call MPI_BARRIER(self%comm, mpi_error_) ! all MPI procs must close their XDMF async tags
 
+   ! the gathered tags must be addressable by the 32 bits integer offsets/counts of MPI_GATHERV: every process knows the total,
+   ! so that all of them give up, or none
+   my_len = self%async_tags_len
+   call MPI_ALLREDUCE(my_len, all_async_tags_len, 1_I4P, MPI_INTEGER8, MPI_SUM, self%comm, mpi_error_)
+   if (all_async_tags_len > ASYNC_TAGS_MAX) then
+      call self%note(MOTION_ERROR_TOO_LARGE, 'the XDMF tags of all the processes are '//trim(str(all_async_tags_len, .true.))// &
+                                             ' bytes, more than the '//trim(str(ASYNC_TAGS_MAX, .true.))//' that MPI can gather')
+      return
+   endif
    ! gather all async tags lengths
    my_async_tags_len = int(self%async_tags_len, I4P) ! safe, `append_async_tags` caps the buffer at `ASYNC_TAGS_MAX`
    allocate(recvcounts(self%procs_number))
    allocate(offset(self%procs_number))
-   call MPI_GATHER(my_async_tags_len, 1_I4P, MPI_INTEGER, recvcounts, 1_I4P, MPI_INTEGER, 0_I4P, MPI_COMM_WORLD, self%error)
-   ! compute offset and total lenght of receive buffer
+   call MPI_GATHER(my_async_tags_len, 1_I4P, MPI_INTEGER, recvcounts, 1_I4P, MPI_INTEGER, 0_I4P, self%comm, mpi_error_)
+   ! compute the offsets
    if (self%myrank == 0_I4P) then
-      ! the total is accumulated in 64 bits and validated *before* the 32 bits offsets are computed, the offsets of an
-      ! oversized gathering would silently overflow
-      all_async_tags_len = 0_I8P
-      do i = 1, self%procs_number
-         all_async_tags_len = all_async_tags_len + int(recvcounts(i), I8P)
-      enddo
-      ! the gathered tags must be addressable by the 32 bits integer offsets/counts of MPI_GATHERV
-      if (all_async_tags_len > ASYNC_TAGS_MAX) then
-         write(stderr, '(A)') 'error: asyncronous XDMF tags of all MPI processes sum up to '//trim(str(all_async_tags_len))// &
-                              ' bytes, they exceed the '//trim(str(ASYNC_TAGS_MAX))//' bytes MPI_GATHERV limit'
-         call MPI_ABORT(MPI_COMM_WORLD, 1_I4P, self%error)
-      endif
       offset(1) = 0_I4P
       do i = 2, self%procs_number
          offset(i) = offset(i-1) + recvcounts(i-1)
@@ -770,10 +943,10 @@ contains
    ! gather async tags
    call MPI_GATHERV(self%async_tags(1:self%async_tags_len), my_async_tags_len, MPI_CHARACTER, &
                     recvbuf, recvcounts, offset, MPI_CHARACTER, &
-                    0_I4P, MPI_COMM_WORLD, self%error)
+                    0_I4P, self%comm, mpi_error_)
    if (self%myrank==0_I4P) then
       self%async_tags_len = all_async_tags_len
       call move_alloc(from=recvbuf, to=self%async_tags) ! avoids copying the whole gathered buffer
    endif
-   endsubroutine gather_async_tags
+   endsubroutine join_async_tags
 endmodule motion_xdmf_file_object

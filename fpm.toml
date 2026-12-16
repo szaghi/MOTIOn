@@ -59,3 +59,8 @@ main = "motion_load_block_field_mpi_test.F90"
 name = "motion_hdf5_datasets_mpi_test"
 source-dir = "src/tests"
 main = "motion_hdf5_datasets_mpi_test.F90"
+
+[[test]]
+name = "motion_errors_mpi_test"
+source-dir = "src/tests"
+main = "motion_errors_mpi_test.F90"

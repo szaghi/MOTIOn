@@ -104,9 +104,16 @@ Loads an HDF5-backed scalar, 3-D field, or 4-D field into caller-provided storag
 `hdf5_field_name` when the writer supplied a custom dataset name, or pass `xdmf_field_name` to
 use the field name as the dataset name. An explicit HDF5 name takes precedence.
 
-`field_format` defaults to `XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF`. The handler's
-`error` is zero on success and nonzero for an unsupported format, a missing dataset name, or an HDF5
-read failure. See [Reading back XH5F fields](usage.md#reading-back-xh5f-fields) for an example.
+`field_format` defaults to `XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF`. An unsupported format, a missing
+name or a failed read is an [error](usage.md#errors): take it with `error=`, or the program stops. See [Reading back XH5F fields](usage.md#reading-back-xh5f-fields) for an example.
+
+---
+
+## `motion_error`
+
+The outcome of an operation: `code`, one of the `MOTION_ERROR_*` constants or `MOTION_OK`; `message`; `failed()`. Every procedure of the
+file objects takes one as its optional last argument, `error`; the communicator is the argument `comm` of `open_file`. See
+[Errors](usage.md#errors) and [Communicators](usage.md#communicators).
 
 ---
 

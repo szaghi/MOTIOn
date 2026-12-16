@@ -75,7 +75,9 @@ To fetch or update dependencies, use `fobis fetch` or `fobis fetch --update`.
 The library is organized in a three-layer hierarchy in `src/lib/`:
 
 ### Layer 1 — Base (`motion_file_base_object.F90`)
-Abstract type `file_base_object` that handles MPI initialization and exposes `mpi_rank`/`mpi_procs`. All file types extend this.
+Abstract type `file_base_object` that handles MPI initialization and exposes `mpi_rank`/`mpi_procs`. All file types extend this. It holds the communicator and the error of the operation going on: the procedures
+`note` the errors, and the public ones end with `conclude(error)`, which returns the error or aborts; `agree` shares it, only where the caller
+passes `error` (a process that aborts leaves nobody waiting). The type and the codes are in `motion_error_object.F90`.
 
 ### Layer 2 — Format-specific objects
 - **`motion_hdf5_file_object.F90`** — Type `hdf5_file_object` + `HDF5_PARAMETERS`. Low-level HDF5 file and dataset handling, over HDFor's `hdf5_file` (a pointer: copies of a handler share the file). A dataset takes the dimensions of the open dataspace, not of the array. Arrays that are not contiguous are copied before HDFor sees them: nvfortran 26.9 does not pack them.

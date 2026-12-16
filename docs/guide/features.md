@@ -52,6 +52,13 @@ Use [`load_block_field`](api-reference.md#load-block-field) to read HDF5-backed 
 
 ---
 
+## Errors and communicators
+
+A failure stops the program with a message, or is [returned to the caller](usage.md#errors) that asks for it. Files are written by the processes of
+any [communicator](usage.md#communicators).
+
+---
+
 ## Low-level API — HDF5
 
 `hdf5_file_object` provides direct access to HDF5 file and dataset operations.

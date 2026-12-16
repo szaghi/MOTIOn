@@ -1,6 +1,6 @@
 !< Round trip an XH5F scalar, a 3D field and a component-first 4D field.
 program motion_load_block_field_mpi_test
-use motion, only: FILE_PARAMETERS, XDMF_PARAMETERS, XH5F_PARAMETERS, xh5f_file_object
+use motion, only: FILE_PARAMETERS, MOTION_ERROR_ARGUMENT, motion_error, XDMF_PARAMETERS, XH5F_PARAMETERS, xh5f_file_object
 use mpi, only: MPI_COMM_WORLD, MPI_COMM_RANK, MPI_FINALIZE, MPI_INIT
 use penf, only: I4P, I8P, R8P
 implicit none
@@ -16,6 +16,7 @@ integer(I8P) :: read_step
 real(R8P) :: pressure(2,3,4), read_pressure(2,3,4)
 integer(I4P) :: vector(3,2,3,4), read_vector(3,2,3,4)
 type(xh5f_file_object) :: file
+type(motion_error) :: error
 
 call MPI_INIT(ierr)
 call MPI_COMM_RANK(MPI_COMM_WORLD, rank, ierr)
@@ -53,10 +54,12 @@ call file%load_block_field(nd=vector_dims, field=read_vector, xdmf_field_name='v
                            field_format=XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF)
 if (file%error /= 0_I4P.or.any(read_vector /= vector)) error stop '4D field differs'
 call file%load_block_field(field=read_step, xdmf_field_name='step', &
-                           field_format=XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_XML)
-if (file%error == 0_I4P.or.read_step /= -1_I8P) error stop 'XML load did not report an error'
-call file%load_block_field(field=read_step)
-if (file%error == 0_I4P.or.read_step /= -1_I8P) error stop 'unnamed load did not report an error'
+                           field_format=XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_XML, error=error)
+if (error%code /= MOTION_ERROR_ARGUMENT.or.file%error == 0_I4P.or.read_step /= -1_I8P) &
+   error stop 'XML load did not report an error'
+call file%load_block_field(field=read_step, error=error)
+if (error%code /= MOTION_ERROR_ARGUMENT.or.file%error == 0_I4P.or.read_step /= -1_I8P) &
+   error stop 'unnamed load did not report an error'
 call file%load_block_field(field=read_step, hdf5_field_name='step')
 if (file%error /= 0_I4P.or.read_step /= step) error stop 'scalar field differs'
 

@@ -2,13 +2,12 @@
 module motion_xh5f_file_object
 !< MOTIOn, XDMF/HDF5 file object class.
 
+use motion_error_object
 use motion_file_abst_object
 use motion_hdf5_file_object
 use motion_xdmf_file_object
-use, intrinsic :: iso_fortran_env, only : stderr=>error_unit
 use penf
 use stringifor
-use mpi
 
 implicit none
 private
@@ -77,6 +76,7 @@ type, extends(file_base_object) :: xh5f_file_object
                                save_block_field_I1P_3D, &
                                save_block_field_I1P_4D    !< Save field in block.
       ! private methods
+      procedure, pass(self), private :: close_xdmf !< Close the XDMF file.
       procedure, pass(self), private :: load_block_field_R8P_0D !< Load field in block, kind R8P, rank 0D.
       procedure, pass(self), private :: load_block_field_R8P_3D !< Load field in block, kind R8P, rank 3D.
       procedure, pass(self), private :: load_block_field_R8P_4D !< Load field in block, kind R8P, rank 4D.
@@ -137,25 +137,51 @@ contains
    endfunction new
 
    ! files methods
-   subroutine close_file(self)
-   !< Close XH5F file.
-   class(xh5f_file_object), intent(inout) :: self !< File handler.
+   subroutine close_file(self, error)
+   !< Close XH5F file. With `error` and an XDMF file all the processes of the communicator call it, and all have the error of any
+   !< of them.
+   class(xh5f_file_object), intent(inout)         :: self  !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
+   type(motion_error)                             :: inner !< Error of a file.
 
-   call self%hdf5%close_file
+   call self%hdf5%close_file(error=inner)
+   call self%note(inner%code, trim(inner%message))
    if (self%with_xdmf) then
-      call self%xdmf%close_domain_tag
-      call self%xdmf%close_file
+      call self%xdmf%close_domain_tag(error=inner)
+      call self%note(inner%code, trim(inner%message))
+      call self%close_xdmf(error)
    endif
+   call self%conclude(error)
    endsubroutine close_file
 
-   subroutine open_file(self, filename_hdf5, filename_xdmf, act)
-   !< Open XH5F file.
+   subroutine close_xdmf(self, error)
+   !< Close the XDMF file, and share the errors of both files if the caller takes them.
+   class(xh5f_file_object), intent(inout)        :: self  !< File handler.
+   type(motion_error),      intent(in), optional :: error !< The error: only its presence counts.
+   type(motion_error)                            :: inner !< Error of the file.
+
+   if (present(error)) then
+      call self%xdmf%close_file(error=inner)
+      call self%note(inner%code, trim(inner%message))
+      if (.not.self%xdmf%is_readonly) call self%agree
+   else
+      call self%xdmf%close_file
+   endif
+   endsubroutine close_xdmf
+
+   subroutine open_file(self, filename_hdf5, filename_xdmf, act, comm, error)
+   !< Open XH5F file. With `error` and an XDMF file to write all the processes of the communicator call it, and all have the
+   !< error of any of them: then no file is open.
    !< @NOTE MPI init must be invoked before this routine.
-   class(xh5f_file_object), intent(inout)        :: self          !< File handler.
-   character(*),            intent(in)           :: filename_hdf5 !< File name of HDF5 file.
-   character(*),            intent(in), optional :: filename_xdmf !< File name of XDMF file.
-   character(*),            intent(in), optional :: act           !< File action ['readonly, overwrite'...].
-   character(:), allocatable                     :: act_          !< File action ['readonly, overwrite'...], local var.
+   class(xh5f_file_object), intent(inout)         :: self          !< File handler.
+   character(*),            intent(in)            :: filename_hdf5 !< File name of HDF5 file.
+   character(*),            intent(in),  optional :: filename_xdmf !< File name of XDMF file.
+   character(*),            intent(in),  optional :: act           !< File action ['readonly, overwrite'...].
+   integer(I4P),            intent(in),  optional :: comm          !< MPI communicator, MPI_COMM_WORLD by default.
+   type(motion_error),      intent(out), optional :: error         !< The error: without it a failure stops the program.
+   character(:), allocatable                      :: act_          !< File action ['readonly, overwrite'...], local var.
+   type(motion_error)                             :: inner         !< Error of a file.
+   type(motion_error)                             :: ignored       !< Error of giving up.
 
    act_ = FILE_PARAMETERS%FILE_ACTION_READONLY ; if (present(act)) act_ = trim(adjustl(act))
    ! reset file handler
@@ -163,48 +189,75 @@ contains
    type is(xh5f_file_object)
       self = xh5f_file_object()
    endselect
-   call self%file_base_object%initialize
-   call self%hdf5%open_file(filename=filename_hdf5, act=act_)
-   if (present(filename_xdmf)) then
-      self%with_xdmf = .true.
-      call self%xdmf%open_file(filename=filename_xdmf, act=act_)
-      call self%xdmf%open_domain_tag
-   else
-      self%with_xdmf = .false.
+   call self%file_base_object%initialize(comm=comm)
+   self%with_xdmf = present(filename_xdmf)
+   call self%hdf5%open_file(filename=filename_hdf5, act=act_, comm=comm, error=inner)
+   call self%note(inner%code, trim(inner%message))
+   if (.not.present(error)) then
+      if (inner%failed()) call self%conclude ! it stops: no process waits for this one
+      if (self%with_xdmf) call self%xdmf%open_file(filename=filename_xdmf, act=act_, comm=comm)
+   elseif (self%with_xdmf) then
+      call self%xdmf%open_file(filename=filename_xdmf, act=act_, comm=comm, error=inner)
+      call self%note(inner%code, trim(inner%message))
+      if (.not.self%xdmf%is_readonly) call self%agree
    endif
+   if (self%pending_code() /= MOTION_OK) then
+      call self%hdf5%close_file(error=ignored)
+      if (self%with_xdmf) call self%xdmf%give_up
+   elseif (self%with_xdmf) then
+      call self%xdmf%open_domain_tag(error=inner)
+      call self%note(inner%code, trim(inner%message))
+   endif
+   call self%conclude(error)
    endsubroutine open_file
 
    ! data methods
-   subroutine close_block(self)
+   subroutine close_block(self, error)
    !< Close block.
    class(xh5f_file_object), intent(inout) :: self !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
+   type(motion_error) :: inner !< Error of the XDMF file.
 
-   if (self%with_xdmf) call self%xdmf%close_grid_tag
+   if (self%with_xdmf) then
+      call self%xdmf%close_grid_tag(error=inner)
+      call self%note(inner%code, trim(inner%message))
+   endif
+   call self%conclude(error)
    endsubroutine close_block
 
-   subroutine close_grid(self, grid_type)
+   subroutine close_grid(self, grid_type, error)
    !< Close grid.
    class(xh5f_file_object), intent(inout)        :: self      !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
    character(*),            intent(in), optional :: grid_type !< Grid type.
+   type(motion_error) :: inner !< Error of the XDMF file.
 
-   if (self%with_xdmf) call self%xdmf%close_grid_tag(grid_type=grid_type)
+   if (self%with_xdmf) then
+      call self%xdmf%close_grid_tag(grid_type=grid_type, error=inner)
+      call self%note(inner%code, trim(inner%message))
+   endif
+   call self%conclude(error)
    endsubroutine close_grid
 
-   subroutine open_grid(self, grid_name, grid_type, grid_collection_type, grid_section)
+   subroutine open_grid(self, grid_name, grid_type, grid_collection_type, grid_section, error)
    !< Open grid.
    class(xh5f_file_object), intent(inout)        :: self                 !< File handler.
+   type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
    character(*),            intent(in), optional :: grid_name            !< Grid name.
    character(*),            intent(in), optional :: grid_type            !< Grid type.
    character(*),            intent(in), optional :: grid_collection_type !< Grid collection type.
    character(*),            intent(in), optional :: grid_section         !< Grid section.
+   type(motion_error) :: inner !< Error of the XDMF file.
 
    if (self%with_xdmf) then
       call self%xdmf%open_grid_tag(grid_name=grid_name, grid_type=grid_type, &
-                                   grid_collection_type=grid_collection_type, grid_section=grid_section)
+                                   grid_collection_type=grid_collection_type, grid_section=grid_section, error=inner)
+      call self%note(inner%code, trim(inner%message))
    endif
+   call self%conclude(error)
    endsubroutine open_grid
 
-   subroutine open_block(self, block_type, block_name, nijk, emin, dxyz, x, y, z, nodes, time)
+   subroutine open_block(self, block_type, block_name, nijk, emin, dxyz, x, y, z, nodes, time, error)
    !< Open block.
    class(xh5f_file_object), intent(inout)        :: self           !< File handler.
    character(*),            intent(in)           :: block_type     !< Block type.
@@ -215,6 +268,8 @@ contains
    real(R8P),               intent(in), optional :: x(:),y(:),z(:) !< Nodes coordinates for cartesian grid [1:nijk(ijk)+1].
    real(R8P),               intent(in), optional :: nodes(:,:,:,:) !< Nodes coordinates for curvilinear grid [3,nijk+1].
    real(R8P),               intent(in), optional :: time           !< Current time.
+   type(motion_error),      intent(out), optional :: error         !< The error: without it a failure stops the program.
+   type(motion_error)                            :: inner          !< Error of a file.
    integer(I8P), allocatable                     :: nd(:)          !< Dataspece dimensions.
    type(string)                                  :: block_name_    !< Block name, local var.
 
@@ -222,126 +277,159 @@ contains
    select case(trim(adjustl(block_type)))
    case(XH5F_PARAMETERS%XH5F_BLOCK_CARTESIAN)
       if ((.not.present(nijk)).or.(.not.present(x)).or.(.not.present(y)).or.(.not.present(z))) then
-         write(stderr, '(A)') 'error: opening XH5F block of type "'//trim(adjustl(block_type))//&
-                              '" needs "nijk", "x", "y", "z" dummy arguments'
-         call MPI_FINALIZE(self%error)
-         stop
+         call self%note(MOTION_ERROR_ARGUMENT, 'opening XH5F block of type "'//trim(adjustl(block_type))//&
+                              '" needs "nijk", "x", "y", "z" dummy arguments')
+         call self%conclude(error)
+         return
       endif
       call self%hdf5%open_dspace(dataspace_type=HDF5_PARAMETERS%HDF5_DATASPACE_TYPE_SIMPLE, nd=[nijk(1)+1])
-      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-x', nd=nijk(1)+1, dset=x)
+      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-x', nd=nijk(1)+1, dset=x, error=inner)
+      call self%note(inner%code, trim(inner%message))
       call self%hdf5%close_dspace
       call self%hdf5%open_dspace(dataspace_type=HDF5_PARAMETERS%HDF5_DATASPACE_TYPE_SIMPLE, nd=[nijk(2)+1])
-      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-y', nd=nijk(2)+1, dset=y)
+      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-y', nd=nijk(2)+1, dset=y, error=inner)
+      call self%note(inner%code, trim(inner%message))
       call self%hdf5%close_dspace
       call self%hdf5%open_dspace(dataspace_type=HDF5_PARAMETERS%HDF5_DATASPACE_TYPE_SIMPLE, nd=[nijk(3)+1])
-      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-z', nd=nijk(3)+1, dset=z)
+      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-z', nd=nijk(3)+1, dset=z, error=inner)
+      call self%note(inner%code, trim(inner%message))
       call self%hdf5%close_dspace
       if (self%with_xdmf) then
-         call self%xdmf%open_grid_tag(grid_name=block_name_%chars())
-         call self%xdmf%open_geometry_tag(geometry_type=XDMF_PARAMETERS%XDMF_GEOMETRY_TYPE_VXVYVZ)
-         if (present(time)) call self%xdmf%write_time_tag(time_value=trim(str(time)))
+         call self%xdmf%open_grid_tag(grid_name=block_name_%chars(), error=inner)
+         call self%note(inner%code, trim(inner%message))
+         call self%xdmf%open_geometry_tag(geometry_type=XDMF_PARAMETERS%XDMF_GEOMETRY_TYPE_VXVYVZ, error=inner)
+         call self%note(inner%code, trim(inner%message))
+         if (present(time)) call self%xdmf%write_time_tag(time_value=trim(str(time)), error=inner)
+         call self%note(inner%code, trim(inner%message))
          call self%xdmf%write_dataitem_tag(content          = self%hdf5%filename//':'//block_name_%chars()//'-x', &
                                            item_dimensions  = trim(adjustl(str(nijk(1)+1))),                      &
                                            number_type      = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_TYPE_FLOAT,    &
                                            number_precision = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_PRECISION_8,   &
-                                           number_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF)
+                                           number_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF, error=inner)
+         call self%note(inner%code, trim(inner%message))
          call self%xdmf%write_dataitem_tag(content          = self%hdf5%filename//':'//block_name_%chars()//'-y', &
                                            item_dimensions  = trim(adjustl(str(nijk(2)+1))),                      &
                                            number_type      = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_TYPE_FLOAT,    &
                                            number_precision = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_PRECISION_8,   &
-                                           number_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF)
+                                           number_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF, error=inner)
+         call self%note(inner%code, trim(inner%message))
          call self%xdmf%write_dataitem_tag(content          = self%hdf5%filename//':'//block_name_%chars()//'-z', &
                                            item_dimensions  = trim(adjustl(str(nijk(3)+1))),                      &
                                            number_type      = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_TYPE_FLOAT,    &
                                            number_precision = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_PRECISION_8,   &
-                                           number_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF)
-         call self%xdmf%close_geometry_tag
+                                           number_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF, error=inner)
+         call self%note(inner%code, trim(inner%message))
+         call self%xdmf%close_geometry_tag(error=inner)
+         call self%note(inner%code, trim(inner%message))
          call self%xdmf%write_topology_tag(topology_type=XDMF_PARAMETERS%XDMF_TOPOLOGY_TYPE_3DRECTMESH, &
-                                           topology_dimensions=trim(str([nijk(3)+1,nijk(2)+1,nijk(1)+1],separator=' ')))
+                                           topology_dimensions=trim(str([nijk(3)+1,nijk(2)+1,nijk(1)+1],separator=' ')), &
+                                           error=inner)
+         call self%note(inner%code, trim(inner%message))
       endif
    case(XH5F_PARAMETERS%XH5F_BLOCK_CARTESIAN_UNIFORM)
       if ((.not.present(nijk)).or.(.not.present(emin)).or.(.not.present(dxyz))) then
-         write(stderr, '(A)') 'error: opening XH5F block of type "'//trim(adjustl(block_type))//&
-                              '" needs "nijk", "emin", "dxyz" dummy arguments'
-         call MPI_FINALIZE(self%error)
-         stop
+         call self%note(MOTION_ERROR_ARGUMENT, 'opening XH5F block of type "'//trim(adjustl(block_type))//&
+                              '" needs "nijk", "emin", "dxyz" dummy arguments')
+         call self%conclude(error)
+         return
       endif
       call self%hdf5%open_dspace(dataspace_type=HDF5_PARAMETERS%HDF5_DATASPACE_TYPE_SIMPLE, nd=[3_I8P])
-      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-origin', nd=3_I8P, dset=[emin(3),emin(2),emin(1)])
-      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-dxdydz', nd=3_I8P, dset=[dxyz(3),dxyz(2),dxyz(1)])
+      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-origin', nd=3_I8P, dset=[emin(3),emin(2),emin(1)], error=inner)
+      call self%note(inner%code, trim(inner%message))
+      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-dxdydz', nd=3_I8P, dset=[dxyz(3),dxyz(2),dxyz(1)], error=inner)
+      call self%note(inner%code, trim(inner%message))
       call self%hdf5%close_dspace
       if (self%with_xdmf) then
-         call self%xdmf%open_grid_tag(grid_name=block_name_%chars())
-         call self%xdmf%open_geometry_tag(geometry_type=XDMF_PARAMETERS%XDMF_GEOMETRY_TYPE_ODXYZ)
-         if (present(time)) call self%xdmf%write_time_tag(time_value=trim(str(time)))
+         call self%xdmf%open_grid_tag(grid_name=block_name_%chars(), error=inner)
+         call self%note(inner%code, trim(inner%message))
+         call self%xdmf%open_geometry_tag(geometry_type=XDMF_PARAMETERS%XDMF_GEOMETRY_TYPE_ODXYZ, error=inner)
+         call self%note(inner%code, trim(inner%message))
+         if (present(time)) call self%xdmf%write_time_tag(time_value=trim(str(time)), error=inner)
+         call self%note(inner%code, trim(inner%message))
          call self%xdmf%write_dataitem_tag(content          = self%hdf5%filename//':'//block_name_%chars()//'-origin', &
                                            item_dimensions  = '3',                                                     &
                                            number_type      = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_TYPE_FLOAT,         &
                                            number_precision = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_PRECISION_8,        &
-                                           number_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF)
+                                           number_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF, error=inner)
+         call self%note(inner%code, trim(inner%message))
          call self%xdmf%write_dataitem_tag(content          = self%hdf5%filename//':'//block_name_%chars()//'-dxdydz', &
                                            item_dimensions  = '3',                                                     &
                                            number_type      = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_TYPE_FLOAT,         &
                                            number_precision = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_PRECISION_8,        &
-                                           number_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF)
-         call self%xdmf%close_geometry_tag
+                                           number_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF, error=inner)
+         call self%note(inner%code, trim(inner%message))
+         call self%xdmf%close_geometry_tag(error=inner)
+         call self%note(inner%code, trim(inner%message))
          call self%xdmf%write_topology_tag(topology_type=XDMF_PARAMETERS%XDMF_TOPOLOGY_TYPE_3DCORECTMESH, &
-                                           topology_dimensions=trim(str([nijk(3)+1,nijk(2)+1,nijk(1)+1],separator=' ')))
+                                           topology_dimensions=trim(str([nijk(3)+1,nijk(2)+1,nijk(1)+1],separator=' ')), &
+                                           error=inner)
+         call self%note(inner%code, trim(inner%message))
       endif
    case(XH5F_PARAMETERS%XH5F_BLOCK_CURVILINEAR)
       if ((.not.present(nijk)).or.(.not.present(nodes))) then
-         write(stderr, '(A)') 'error: opening XH5F block of type "'//trim(adjustl(block_type))//&
-                              '" needs "nijk", "nodes" dummy arguments'
-         call MPI_FINALIZE(self%error)
-         stop
+         call self%note(MOTION_ERROR_ARGUMENT, 'opening XH5F block of type "'//trim(adjustl(block_type))//&
+                              '" needs "nijk", "nodes" dummy arguments')
+         call self%conclude(error)
+         return
       endif
       nd = [3_I8P,nijk(1)+1,nijk(2)+1,nijk(3)+1]
       call self%hdf5%open_dspace(dataspace_type=HDF5_PARAMETERS%HDF5_DATASPACE_TYPE_SIMPLE, nd=nd)
-      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-nodes', nd=nd, dset=nodes)
+      call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-nodes', nd=nd, dset=nodes, error=inner)
+      call self%note(inner%code, trim(inner%message))
       call self%hdf5%close_dspace
       if (self%with_xdmf) then
-         call self%xdmf%open_grid_tag(grid_name=block_name_%chars())
-         call self%xdmf%open_geometry_tag(geometry_type=XDMF_PARAMETERS%XDMF_GEOMETRY_TYPE_XYZ)
-         if (present(time)) call self%xdmf%write_time_tag(time_value=trim(str(time)))
+         call self%xdmf%open_grid_tag(grid_name=block_name_%chars(), error=inner)
+         call self%note(inner%code, trim(inner%message))
+         call self%xdmf%open_geometry_tag(geometry_type=XDMF_PARAMETERS%XDMF_GEOMETRY_TYPE_XYZ, error=inner)
+         call self%note(inner%code, trim(inner%message))
+         if (present(time)) call self%xdmf%write_time_tag(time_value=trim(str(time)), error=inner)
+         call self%note(inner%code, trim(inner%message))
          call self%xdmf%write_dataitem_tag(content          = self%hdf5%filename//':'//block_name_%chars()//'-nodes',      &
                                            item_dimensions  = trim(adjustl(str([nd(4),nd(3),nd(2),nd(1)],separator=' '))), &
                                            number_type      = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_TYPE_FLOAT,             &
                                            number_precision = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_PRECISION_8,            &
-                                           number_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF)
-         call self%xdmf%close_geometry_tag
+                                           number_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF, error=inner)
+         call self%note(inner%code, trim(inner%message))
+         call self%xdmf%close_geometry_tag(error=inner)
+         call self%note(inner%code, trim(inner%message))
          call self%xdmf%write_topology_tag(topology_type=XDMF_PARAMETERS%XDMF_TOPOLOGY_TYPE_3DSMESH, &
-                                           topology_dimensions=trim(str([nd(4),nd(3),nd(2)],separator=' ')))
+                                           topology_dimensions=trim(str([nd(4),nd(3),nd(2)],separator=' ')), error=inner)
+         call self%note(inner%code, trim(inner%message))
       endif
    case default
-      write(stderr, '(A)') 'error: block of type "'//trim(adjustl(block_type))//'" is unknown'
-      call MPI_FINALIZE(self%error)
-      stop
+      call self%note(MOTION_ERROR_ARGUMENT, 'block of type "'//trim(adjustl(block_type))//'" is unknown')
+      call self%conclude(error)
+      return
    endselect
+   call self%conclude(error)
    endsubroutine open_block
 
    ! load/save block field
    subroutine resolve_load_dataset(self, xdmf_field_name, hdf5_field_name, field_format, dataset_name)
-   !< Resolve the HDF5 dataset name for a block field, or report an invalid request.
-   class(xh5f_file_object), intent(inout) :: self
-   character(*), optional, intent(in) :: xdmf_field_name, hdf5_field_name, field_format
-   character(:), allocatable, intent(out) :: dataset_name
+   !< Resolve the HDF5 dataset name for a block field, blank for an invalid request, which is noted.
+   class(xh5f_file_object),   intent(inout)        :: self            !< File handler.
+   character(*),              intent(in), optional :: xdmf_field_name !< Field name in XDMF file.
+   character(*),              intent(in), optional :: hdf5_field_name !< Field name in HDF5 file.
+   character(*),              intent(in), optional :: field_format    !< Field format.
+   character(:), allocatable, intent(out)          :: dataset_name    !< Name of the dataset.
 
-   self%error = -1_I4P
+   dataset_name = ''
    if (present(field_format)) then
-      if (trim(adjustl(field_format))/=XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF) return
+      if (trim(adjustl(field_format))/=XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF) then
+         call self%note(MOTION_ERROR_ARGUMENT, 'a field of format '//trim(adjustl(field_format))//' cannot be loaded')
+         return
+      endif
    endif
    if (present(hdf5_field_name)) then
       dataset_name = trim(adjustl(hdf5_field_name))
    elseif (present(xdmf_field_name)) then
       dataset_name = trim(adjustl(xdmf_field_name))
-   else
-      return
    endif
-   if (len(dataset_name)>0) self%error = 0_I4P
+   if (dataset_name == '') call self%note(MOTION_ERROR_ARGUMENT, 'a field to load needs a name')
    endsubroutine resolve_load_dataset
 
    subroutine save_block_field_xdmf_tags(self,number_type,number_precision,dataitem_content, &
-                                         xdmf_field_name,field_format,nd,field_center)
+                                         xdmf_field_name,field_format,nd,field_center,error)
    !< Save field in block, only XDMF tags.
    class(xh5f_file_object),   intent(inout)        :: self             !< File handler.
    character(*),              intent(in)           :: number_type      !< Number type.
@@ -351,6 +439,8 @@ contains
    character(*),              intent(in)           :: field_format     !< Field format, HDF, XML, Binary.
    integer(I8P),              intent(in), optional :: nd(:)            !< Dataspace datasets dimensions.
    character(*),              intent(in), optional :: field_center     !< Field center (Cell, Node, Grid...).
+   type(motion_error),        intent(out), optional :: error           !< The error: without it a failure stops the program.
+   type(motion_error)                              :: inner            !< Error of the XDMF file.
    character(:), allocatable                       :: field_center_    !< Field center, local var.
    character(:), allocatable                       :: item_dimensions  !< Field dimensions.
    character(:), allocatable                       :: attribute_type   !< Field type (scalar, vector, tensor, matrix).
@@ -376,14 +466,18 @@ contains
       endif
       call self%xdmf%open_attribute_tag(attribute_name   = trim(adjustl(xdmf_field_name)), &
                                         attribute_center = field_center_,                  &
-                                        attribute_type   = attribute_type)
+                                        attribute_type   = attribute_type, error=inner)
+      call self%note(inner%code, trim(inner%message))
       call self%xdmf%write_dataitem_tag(content          = trim(adjustl(dataitem_content)), &
                                         item_dimensions  = item_dimensions,                 &
                                         number_type      = trim(adjustl(number_type)),      &
                                         number_precision = trim(adjustl(number_precision)), &
-                                        number_format    = trim(adjustl(field_format)))
-      call self%xdmf%close_attribute_tag
+                                        number_format    = trim(adjustl(field_format)), error=inner)
+      call self%note(inner%code, trim(inner%message))
+      call self%xdmf%close_attribute_tag(error=inner)
+      call self%note(inner%code, trim(inner%message))
    endif
+   call self%conclude(error)
    endsubroutine save_block_field_xdmf_tags
 
 #define KKP R8P

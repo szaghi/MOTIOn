@@ -4,12 +4,11 @@ module motion_hdf5_file_object
 !<
 !< The HDF5 files are read and written by HDFor, in Fortran: there is no HDF5 library below.
 
-use hdfor, only : hdf5_error, hdf5_file, HDF5_ERROR_EXISTS, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE
+use hdfor, only : hdf5_error, hdf5_file, HDF5_ERROR_ARGUMENT, HDF5_ERROR_EXISTS, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE
+use motion_error_object
 use motion_file_abst_object
-use, intrinsic :: iso_fortran_env, only : stderr=>error_unit
 use penf
 use stringifor
-use mpi
 
 implicit none
 private
@@ -139,7 +138,7 @@ type, extends(file_base_object) :: hdf5_file_object
                                save_dataset_I1P_1D, &
                                save_dataset_I1P_0D !< Save dataset in dataspace.
       ! private methods
-      procedure, pass(self), private :: report              !< Keep the code of an error and tell its message.
+      procedure, pass(self), private :: report              !< End an operation with the error of HDFor.
       procedure, pass(self), private :: load_dataset_R8P_7D !< Load dataset in dataspace, kind R8P, rank 7D.
       procedure, pass(self), private :: load_dataset_R8P_6D !< Load dataset in dataspace, kind R8P, rank 6D.
       procedure, pass(self), private :: load_dataset_R8P_5D !< Load dataset in dataspace, kind R8P, rank 5D.
@@ -274,10 +273,11 @@ contains
    endsubroutine h5f_finalize
 
    ! files methods
-   subroutine close_file(self)
+   subroutine close_file(self, error)
    !< Close HDF5 file. What was written is an HDF5 file from here on.
-   class(hdf5_file_object), intent(inout) :: self    !< File handler.
-   type(hdf5_error)                       :: failure !< The error.
+   class(hdf5_file_object), intent(inout)         :: self    !< File handler.
+   type(motion_error),      intent(out), optional :: error   !< The error: without it a failure stops the program.
+   type(hdf5_error)                               :: failure !< The error, local var.
 
    if (associated(self%hdf5)) then
       call self%hdf5%close(failure)
@@ -286,14 +286,16 @@ contains
       call failure%set(HDF5_ERROR_STATE, 'the file is not open')
    endif
    nullify(self%hdf5)
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine close_file
 
-   subroutine open_file(self, filename, act)
+   subroutine open_file(self, filename, act, comm, error)
    !< Open HDF5 file.
    class(hdf5_file_object), intent(inout)        :: self     !< File handler.
    character(*),            intent(in)           :: filename !< File name.
    character(*),            intent(in), optional :: act      !< File action ['readonly, overwrite'...].
+   integer(I4P),            intent(in), optional :: comm     !< MPI communicator, MPI_COMM_WORLD by default.
+   type(motion_error),      intent(out), optional :: error   !< The error: without it a failure stops the program.
    character(:), allocatable                     :: act_     !< File action, local var.
    type(hdf5_error)                              :: failure  !< The error.
    logical                                       :: is_there !< The file exists.
@@ -304,7 +306,7 @@ contains
    type is(hdf5_file_object)
       self = hdf5_file_object()
    endselect
-   call self%file_base_object%initialize
+   call self%file_base_object%initialize(comm=comm)
    self%filename = trim(adjustl(filename))
    allocate(self%hdf5)
    ! open file
@@ -324,15 +326,13 @@ contains
          call self%hdf5%create(self%filename%chars(), failure)
       endif
    case default
-      write(stderr, '(A)') 'error: file action "'//act_//'" is unknown'
-      call MPI_FINALIZE(self%error)
-      stop
+      call failure%set(HDF5_ERROR_ARGUMENT, 'file action "'//act_//'" is unknown')
    endselect
    if (failure%failed()) then
       deallocate(self%hdf5)
       nullify(self%hdf5)
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine open_file
 
    ! data methods
@@ -358,10 +358,11 @@ contains
    endsubroutine open_dspace
 
    ! inquire dataset
-   function does_dataset_exist(self, dset_name) result(does_exist)
+   function does_dataset_exist(self, dset_name, error) result(does_exist)
    !< Return true if dataset exist in file.
    class(hdf5_file_object), intent(inout) :: self       !< File handler.
    character(*),            intent(in)    :: dset_name  !< Dataset name.
+   type(motion_error), intent(out), optional :: error    !< The error: without it a failure stops the program.
    logical                                :: does_exist !< Inquire result.
    type(hdf5_error)                       :: failure    !< The error.
 
@@ -371,33 +372,37 @@ contains
    else
       call failure%set(HDF5_ERROR_STATE, 'the file is not open')
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endfunction does_dataset_exist
 
-   subroutine get_dataset_dims(self, dset_name, nd, nd_max)
+   subroutine get_dataset_dims(self, dset_name, nd, nd_max, error)
    !< Get dataset dimensions: not allocated if there is no such dataset.
    !< @NOTE The file is open to be read: a file being written is read back once it is closed.
    class(hdf5_file_object),   intent(inout)         :: self      !< File handler.
    character(*),              intent(in)            :: dset_name !< Dataset name.
    integer(I8P), allocatable, intent(out)           :: nd(:)     !< Dataspace datasets dimensions.
    integer(I8P), allocatable, intent(out), optional :: nd_max(:) !< The same: MOTIOn writes no dataset that can grow.
-   type(hdf5_error)                                 :: failure   !< The error.
+   type(motion_error),        intent(out), optional :: error     !< The error: without it a failure stops the program.
+   type(motion_error)                               :: inner     !< The error of the inquiry.
+   type(hdf5_error)                                 :: failure   !< The error, local var.
 
-   if (self%does_dataset_exist(dset_name)) then
+   if (self%does_dataset_exist(dset_name, inner)) then
       call self%hdf5%dims(trim(adjustl(dset_name)), nd, failure)
-      call self%report(failure)
       if (failure%failed()) deallocate(nd)
       if (present(nd_max) .and. allocated(nd)) nd_max = nd
    endif
+   call self%note(inner%code, trim(inner%message))
+   call self%report(failure, error)
    endsubroutine get_dataset_dims
 
-   subroutine report(self, failure)
-   !< Keep the code of an error, 0 if there is none, and tell its message on the standard error.
-   class(hdf5_file_object), intent(inout) :: self    !< File handler.
-   type(hdf5_error),        intent(in)    :: failure !< The error.
+   subroutine report(self, failure, error)
+   !< End an operation with the error of HDFor.
+   class(hdf5_file_object), intent(inout)         :: self    !< File handler.
+   type(hdf5_error),        intent(in)            :: failure !< The error of HDFor.
+   type(motion_error),      intent(out), optional :: error   !< The error.
 
-   self%error = failure%code
-   if (failure%failed()) write(stderr, '(A)') 'error: '//self%filename%chars()//': '//trim(failure%message)
+   call self%note(failure%code, self%filename%chars()//': '//trim(failure%message))
+   call self%conclude(error)
    endsubroutine report
 
    subroutine find_dims(self, dset_name, n, nd, failure)

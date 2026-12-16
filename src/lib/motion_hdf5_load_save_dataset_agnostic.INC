@@ -78,22 +78,23 @@
    endselect
    endsubroutine SAVE_KKP
 
-   subroutine LOAD_DATASET_KKP_0D(self, dset_name, dset)
+   subroutine LOAD_DATASET_KKP_0D(self, dset_name, dset, error)
    !< Load dataset in dataspace, kind KKP, rank 0D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
    VARTYPE(KKP),            intent(inout) :: dset      !< Dataset.
    VARTYPE(KKP)                           :: dset_(1)  !< Dataset, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
 
    call find_dims(self, dset_name, 1_I8P, dims, failure)
    if (.not.failure%failed()) call LOAD_KKP(self, trim(adjustl(dset_name)), dims, dset_, failure)
    if (.not.failure%failed()) dset = dset_(1)
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine LOAD_DATASET_KKP_0D
 
-   subroutine LOAD_DATASET_KKP_1D(self, dset_name, nd, dset)
+   subroutine LOAD_DATASET_KKP_1D(self, dset_name, nd, dset, error)
    !< Load dataset in dataspace, kind KKP, rank 1D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
@@ -101,7 +102,8 @@
    VARTYPE(KKP),            intent(inout) :: dset(:) !< Dataset.
    VARTYPE(KKP), allocatable              :: flat(:)   !< Its elements.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions in the file: the ones that count.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
 
    call find_dims(self, dset_name, size(dset, kind=I8P), dims, failure)
    if (.not.failure%failed()) then
@@ -113,10 +115,10 @@
          if (.not.failure%failed()) dset = reshape(flat, shape(dset))
       endif
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine LOAD_DATASET_KKP_1D
 
-   subroutine LOAD_DATASET_KKP_2D(self, dset_name, nd, dset)
+   subroutine LOAD_DATASET_KKP_2D(self, dset_name, nd, dset, error)
    !< Load dataset in dataspace, kind KKP, rank 2D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
@@ -124,7 +126,8 @@
    VARTYPE(KKP),            intent(inout) :: dset(:,:) !< Dataset.
    VARTYPE(KKP), allocatable              :: flat(:)   !< Its elements.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions in the file: the ones that count.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
 
    call find_dims(self, dset_name, size(dset, kind=I8P), dims, failure)
    if (.not.failure%failed()) then
@@ -136,10 +139,10 @@
          if (.not.failure%failed()) dset = reshape(flat, shape(dset))
       endif
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine LOAD_DATASET_KKP_2D
 
-   subroutine LOAD_DATASET_KKP_3D(self, dset_name, nd, dset)
+   subroutine LOAD_DATASET_KKP_3D(self, dset_name, nd, dset, error)
    !< Load dataset in dataspace, kind KKP, rank 3D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
@@ -147,7 +150,8 @@
    VARTYPE(KKP),            intent(inout) :: dset(:,:,:) !< Dataset.
    VARTYPE(KKP), allocatable              :: flat(:)   !< Its elements.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions in the file: the ones that count.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
 
    call find_dims(self, dset_name, size(dset, kind=I8P), dims, failure)
    if (.not.failure%failed()) then
@@ -159,10 +163,10 @@
          if (.not.failure%failed()) dset = reshape(flat, shape(dset))
       endif
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine LOAD_DATASET_KKP_3D
 
-   subroutine LOAD_DATASET_KKP_4D(self, dset_name, nd, dset)
+   subroutine LOAD_DATASET_KKP_4D(self, dset_name, nd, dset, error)
    !< Load dataset in dataspace, kind KKP, rank 4D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
@@ -170,7 +174,8 @@
    VARTYPE(KKP),            intent(inout) :: dset(:,:,:,:) !< Dataset.
    VARTYPE(KKP), allocatable              :: flat(:)   !< Its elements.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions in the file: the ones that count.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
 
    call find_dims(self, dset_name, size(dset, kind=I8P), dims, failure)
    if (.not.failure%failed()) then
@@ -182,10 +187,10 @@
          if (.not.failure%failed()) dset = reshape(flat, shape(dset))
       endif
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine LOAD_DATASET_KKP_4D
 
-   subroutine LOAD_DATASET_KKP_5D(self, dset_name, nd, dset)
+   subroutine LOAD_DATASET_KKP_5D(self, dset_name, nd, dset, error)
    !< Load dataset in dataspace, kind KKP, rank 5D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
@@ -193,7 +198,8 @@
    VARTYPE(KKP),            intent(inout) :: dset(:,:,:,:,:) !< Dataset.
    VARTYPE(KKP), allocatable              :: flat(:)   !< Its elements.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions in the file: the ones that count.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
 
    call find_dims(self, dset_name, size(dset, kind=I8P), dims, failure)
    if (.not.failure%failed()) then
@@ -205,10 +211,10 @@
          if (.not.failure%failed()) dset = reshape(flat, shape(dset))
       endif
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine LOAD_DATASET_KKP_5D
 
-   subroutine LOAD_DATASET_KKP_6D(self, dset_name, nd, dset)
+   subroutine LOAD_DATASET_KKP_6D(self, dset_name, nd, dset, error)
    !< Load dataset in dataspace, kind KKP, rank 6D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
@@ -216,7 +222,8 @@
    VARTYPE(KKP),            intent(inout) :: dset(:,:,:,:,:,:) !< Dataset.
    VARTYPE(KKP), allocatable              :: flat(:)   !< Its elements.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions in the file: the ones that count.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
 
    call find_dims(self, dset_name, size(dset, kind=I8P), dims, failure)
    if (.not.failure%failed()) then
@@ -228,10 +235,10 @@
          if (.not.failure%failed()) dset = reshape(flat, shape(dset))
       endif
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine LOAD_DATASET_KKP_6D
 
-   subroutine LOAD_DATASET_KKP_7D(self, dset_name, nd, dset)
+   subroutine LOAD_DATASET_KKP_7D(self, dset_name, nd, dset, error)
    !< Load dataset in dataspace, kind KKP, rank 7D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
@@ -239,7 +246,8 @@
    VARTYPE(KKP),            intent(inout) :: dset(:,:,:,:,:,:,:) !< Dataset.
    VARTYPE(KKP), allocatable              :: flat(:)   !< Its elements.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions in the file: the ones that count.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
 
    call find_dims(self, dset_name, size(dset, kind=I8P), dims, failure)
    if (.not.failure%failed()) then
@@ -251,29 +259,31 @@
          if (.not.failure%failed()) dset = reshape(flat, shape(dset))
       endif
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine LOAD_DATASET_KKP_7D
 
-   subroutine SAVE_DATASET_KKP_0D(self, dset_name, dset)
+   subroutine SAVE_DATASET_KKP_0D(self, dset_name, dset, error)
    !< Save dataset in dataspace, kind KKP, rank 0D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
    VARTYPE(KKP),            intent(in)    :: dset      !< Dataset.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
 
    call save_dims(self, [1_I8P], dims, failure)
    if (.not.failure%failed()) call SAVE_KKP(self, trim(adjustl(dset_name)), dims, [dset], failure)
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine SAVE_DATASET_KKP_0D
 
-   subroutine SAVE_DATASET_KKP_1D(self, dset_name, nd, dset)
+   subroutine SAVE_DATASET_KKP_1D(self, dset_name, nd, dset, error)
    !< Save dataset in dataspace, kind KKP, rank 1D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
    integer(I8P),            intent(in)    :: nd        !< Dataspace datasets dimension.
    VARTYPE(KKP),            intent(in)    :: dset(:) !< Dataset.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
 
    call save_dims(self, shape(dset, kind=I8P), dims, failure)
@@ -284,16 +294,17 @@
          call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
       endif
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine SAVE_DATASET_KKP_1D
 
-   subroutine SAVE_DATASET_KKP_2D(self, dset_name, nd, dset)
+   subroutine SAVE_DATASET_KKP_2D(self, dset_name, nd, dset, error)
    !< Save dataset in dataspace, kind KKP, rank 2D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
    integer(I8P),            intent(in)    :: nd(:)     !< Dataspace datasets dimensions.
    VARTYPE(KKP),            intent(in)    :: dset(:,:) !< Dataset.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
 
    call save_dims(self, shape(dset, kind=I8P), dims, failure)
@@ -304,16 +315,17 @@
          call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
       endif
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine SAVE_DATASET_KKP_2D
 
-   subroutine SAVE_DATASET_KKP_3D(self, dset_name, nd, dset)
+   subroutine SAVE_DATASET_KKP_3D(self, dset_name, nd, dset, error)
    !< Save dataset in dataspace, kind KKP, rank 3D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
    integer(I8P),            intent(in)    :: nd(:)     !< Dataspace datasets dimensions.
    VARTYPE(KKP),            intent(in)    :: dset(:,:,:) !< Dataset.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
 
    call save_dims(self, shape(dset, kind=I8P), dims, failure)
@@ -324,16 +336,17 @@
          call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
       endif
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine SAVE_DATASET_KKP_3D
 
-   subroutine SAVE_DATASET_KKP_4D(self, dset_name, nd, dset)
+   subroutine SAVE_DATASET_KKP_4D(self, dset_name, nd, dset, error)
    !< Save dataset in dataspace, kind KKP, rank 4D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
    integer(I8P),            intent(in)    :: nd(:)     !< Dataspace datasets dimensions.
    VARTYPE(KKP),            intent(in)    :: dset(:,:,:,:) !< Dataset.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
 
    call save_dims(self, shape(dset, kind=I8P), dims, failure)
@@ -344,16 +357,17 @@
          call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
       endif
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine SAVE_DATASET_KKP_4D
 
-   subroutine SAVE_DATASET_KKP_5D(self, dset_name, nd, dset)
+   subroutine SAVE_DATASET_KKP_5D(self, dset_name, nd, dset, error)
    !< Save dataset in dataspace, kind KKP, rank 5D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
    integer(I8P),            intent(in)    :: nd(:)     !< Dataspace datasets dimensions.
    VARTYPE(KKP),            intent(in)    :: dset(:,:,:,:,:) !< Dataset.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
 
    call save_dims(self, shape(dset, kind=I8P), dims, failure)
@@ -364,16 +378,17 @@
          call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
       endif
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine SAVE_DATASET_KKP_5D
 
-   subroutine SAVE_DATASET_KKP_6D(self, dset_name, nd, dset)
+   subroutine SAVE_DATASET_KKP_6D(self, dset_name, nd, dset, error)
    !< Save dataset in dataspace, kind KKP, rank 6D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
    integer(I8P),            intent(in)    :: nd(:)     !< Dataspace datasets dimensions.
    VARTYPE(KKP),            intent(in)    :: dset(:,:,:,:,:,:) !< Dataset.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
 
    call save_dims(self, shape(dset, kind=I8P), dims, failure)
@@ -384,16 +399,17 @@
          call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
       endif
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine SAVE_DATASET_KKP_6D
 
-   subroutine SAVE_DATASET_KKP_7D(self, dset_name, nd, dset)
+   subroutine SAVE_DATASET_KKP_7D(self, dset_name, nd, dset, error)
    !< Save dataset in dataspace, kind KKP, rank 7D.
    class(hdf5_file_object), intent(inout) :: self      !< File handler.
    character(*),            intent(in)    :: dset_name !< Dataset name.
    integer(I8P),            intent(in)    :: nd(:)     !< Dataspace datasets dimensions.
    VARTYPE(KKP),            intent(in)    :: dset(:,:,:,:,:,:,:) !< Dataset.
-   type(hdf5_error)                       :: failure   !< The error.
+   type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
+   type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
 
    call save_dims(self, shape(dset, kind=I8P), dims, failure)
@@ -404,7 +420,7 @@
          call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
       endif
    endif
-   call self%report(failure)
+   call self%report(failure, error)
    endsubroutine SAVE_DATASET_KKP_7D
 #undef KKP
 #undef VARTYPE

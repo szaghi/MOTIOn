@@ -251,3 +251,55 @@ endif
 
 call hdf5%close_file
 ```
+
+## Errors
+
+Without more, a failure stops the program: a message on the standard error names the process and the file, and all the processes end, so none waits for
+the one that failed. To go on, take the error: every procedure has an optional last argument `error`, of type `motion_error`.
+
+```fortran
+use motion
+type(xh5f_file_object) :: xh5f
+type(motion_error)     :: error
+
+call xh5f%open_file(filename_hdf5=rank_filename, filename_xdmf='sim.xdmf', &
+                    act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE, error=error)
+if (error%failed()) then
+   if (myrank == 0) print '(A)', trim(error%message)
+   ! every process is here: no file is open, choose another directory
+endif
+```
+
+| Code | When |
+|---|---|
+| `MOTION_OK` | nothing went wrong |
+| `MOTION_ERROR_OPEN` | a file does not exist, or cannot be opened or created |
+| `MOTION_ERROR_EXISTS` | the file of `newfile`, or a dataset of that name, exists |
+| `MOTION_ERROR_IO` | the system refused a read or a write: a full disk |
+| `MOTION_ERROR_STATE` | the file is not open |
+| `MOTION_ERROR_ARGUMENT` | an argument is missing or unknown |
+| `MOTION_ERROR_NOT_FOUND` | there is no dataset of that name |
+| `MOTION_ERROR_KIND`, `MOTION_ERROR_SHAPE` | the array is of another kind, or has another number of elements; it is left as it was |
+| `MOTION_ERROR_SIGNATURE`, `MOTION_ERROR_FORMAT`, `MOTION_ERROR_CHECKSUM`, `MOTION_ERROR_UNSUPPORTED` | the file is not HDF5, is damaged, or holds something that is not read |
+| `MOTION_ERROR_TOO_LARGE` | the XDMF tags of all the processes exceed the 2 GB that MPI gathers |
+| `MOTION_ERROR_MEMORY`, `MOTION_ERROR_RANK` | memory cannot be allocated; a rank that HDF5 does not have |
+
+Who has the error:
+
+- **Opening to write and closing files with an XDMF**, with `error`: every process of the communicator, if any of them failed. They all
+  have to call the procedure, and all with `error` or all without.
+- **Everything else**: the process where it happened. Blocks and fields are of each process, and the others may be writing more or fewer.
+- A full disk can show at the write or when the file is closed: check both.
+
+## Communicators
+
+`open_file` takes a communicator, `MPI_COMM_WORLD` if there is none. Its first process writes the XDMF file, for the processes of the communicator only,
+so two groups can write two files at the same time:
+
+```fortran
+call MPI_COMM_SPLIT(MPI_COMM_WORLD, color, rank, comm, ierr)
+call xh5f%open_file(filename_hdf5=rank_filename, filename_xdmf=group_filename, comm=comm, &
+                    act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE)
+```
+
+The names of the HDF5 files are the caller's: use the rank in `MPI_COMM_WORLD`, or the color too, to keep them distinct.
