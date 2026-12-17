@@ -18,8 +18,10 @@ Abstract base type extended by all file handlers. Initializes MPI and exposes:
 
 | Member | Type | Description |
 |--------|------|-------------|
-| `mpi_rank` | `integer(I4P)` | Rank of the calling process |
-| `mpi_procs` | `integer(I4P)` | Total number of MPI processes |
+| `myrank` | `integer(I4P)` | Rank of the calling process in the communicator |
+| `procs_number` | `integer(I4P)` | Number of processes of the communicator |
+| `comm` | `integer(I4P)` | The communicator, `MPI_COMM_WORLD` by default |
+| `error` | `integer(I4P)` | Code of the last operation, 0 if nothing went wrong |
 
 Constants object: `FILE_PARAMETERS`
 
@@ -119,7 +121,7 @@ call xh5f%save_block_field(xdmf_field_name='pressure', nd=nijk, &
                            hdf5_field_name='block_01-pressure')
 
 ! Cell-centered vector 3D
-call xh5f%save_block_field(xdmf_field_name='velocity', nd=[3_HSIZE_T,ni,nj,nk], &
+call xh5f%save_block_field(xdmf_field_name='velocity', nd=[3_I8P,ni,nj,nk], &
                            field=vel(1:3,1:ni,1:nj,1:nk), &
                            field_center=XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL, &
                            field_format=XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF, &

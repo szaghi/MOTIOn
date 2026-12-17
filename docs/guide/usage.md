@@ -12,6 +12,7 @@ Import the library and declare a handler:
 
 ```fortran
 use motion
+use penf ! the kinds, str and strz
 implicit none
 type(xh5f_file_object) :: xh5f
 ```
@@ -21,11 +22,11 @@ type(xh5f_file_object) :: xh5f
 The following writes one HDF5 file per MPI rank plus a single XDMF descriptor assembled by the master rank. All MPI coordination is internal — no explicit `if (myrank == 0)` branches needed.
 
 ```fortran
-integer(HSIZE_T) :: nijk(3)
-real(R8P)        :: emin(3), dxyz(3), time
-integer(I4P)     :: b, myrank
+integer(I8P) :: nijk(3)
+real(R8P)    :: emin(3), dxyz(3), time
+integer(I4P) :: b, myrank
 
-nijk  = [16_HSIZE_T, 16_HSIZE_T, 16_HSIZE_T]
+nijk  = [16_I8P, 16_I8P, 16_I8P]
 dxyz  = [1._R8P, 1._R8P, 1._R8P]
 emin  = [0._R8P, 0._R8P, 0._R8P]
 time  = 0.56_R8P
@@ -75,7 +76,7 @@ The leading dimension of `nd` selects the XDMF attribute type automatically:
 ```fortran
 ! Vector (3 components)
 call xh5f%save_block_field(xdmf_field_name = 'velocity',                                       &
-                           nd              = [3_HSIZE_T, nijk(1), nijk(2), nijk(3)],           &
+                           nd              = [3_I8P, nijk(1), nijk(2), nijk(3)],               &
                            field           = vel(1:3, 1:nijk(1), 1:nijk(2), 1:nijk(3)),        &
                            field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,            &
                            field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,  &
@@ -83,7 +84,7 @@ call xh5f%save_block_field(xdmf_field_name = 'velocity',                        
 
 ! Symmetric tensor (6 components)
 call xh5f%save_block_field(xdmf_field_name = 'stress6',                                        &
-                           nd              = [6_HSIZE_T, nijk(1), nijk(2), nijk(3)],           &
+                           nd              = [6_I8P, nijk(1), nijk(2), nijk(3)],               &
                            field           = sig6(1:6, 1:nijk(1), 1:nijk(2), 1:nijk(3)),       &
                            field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,            &
                            field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,  &
@@ -91,7 +92,7 @@ call xh5f%save_block_field(xdmf_field_name = 'stress6',                         
 
 ! Full tensor (9 components)
 call xh5f%save_block_field(xdmf_field_name = 'stress',                                         &
-                           nd              = [9_HSIZE_T, nijk(1), nijk(2), nijk(3)],           &
+                           nd              = [9_I8P, nijk(1), nijk(2), nijk(3)],               &
                            field           = sig(1:9, 1:nijk(1), 1:nijk(2), 1:nijk(3)),        &
                            field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,            &
                            field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,  &
@@ -99,7 +100,7 @@ call xh5f%save_block_field(xdmf_field_name = 'stress',                          
 
 ! General matrix (m components)
 call xh5f%save_block_field(xdmf_field_name = 'matrix',                                         &
-                           nd              = [12_HSIZE_T, nijk(1), nijk(2), nijk(3)],          &
+                           nd              = [12_I8P, nijk(1), nijk(2), nijk(3)],              &
                            field           = mat(1:12, 1:nijk(1), 1:nijk(2), 1:nijk(3)),       &
                            field_center    = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL,            &
                            field_format    = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF,  &
@@ -272,8 +273,8 @@ Reopen the HDF5 file written by the current rank. The default action is read-onl
 `filename_xdmf` to parse the descriptor on rank 0.
 
 ```fortran
-integer(HSIZE_T), parameter :: cells(3) = [2_HSIZE_T, 3_HSIZE_T, 4_HSIZE_T]
-integer(HSIZE_T), parameter :: vector_dims(4) = [3_HSIZE_T, cells]
+integer(I8P), parameter :: cells(3) = [2_I8P, 3_I8P, 4_I8P]
+integer(I8P), parameter :: vector_dims(4) = [3_I8P, cells]
 real(R8P)    :: pressure(2,3,4)
 integer(I4P) :: velocity(3,2,3,4)
 
@@ -296,9 +297,9 @@ Read-back supports HDF5-backed fields.
 ## Reading back HDF5 datasets
 
 ```fortran
-type(hdf5_file_object)        :: hdf5
-real(R8P)                     :: time
-integer(HSIZE_T), allocatable :: dims(:)
+type(hdf5_file_object)    :: hdf5
+real(R8P)                 :: time
+integer(I8P), allocatable :: dims(:)
 
 call hdf5%open_file(filename='out.h5', act=FILE_PARAMETERS%FILE_ACTION_READONLY)
 

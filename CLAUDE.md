@@ -77,7 +77,7 @@ To fetch or update dependencies, use `fobis fetch` or `fobis fetch --update`.
 The library is organized in a three-layer hierarchy in `src/lib/`:
 
 ### Layer 1 — Base (`motion_file_base_object.F90`)
-Abstract type `file_base_object` that handles MPI initialization and exposes `mpi_rank`/`mpi_procs`. All file types extend this. It holds the communicator and the error of the operation going on: the procedures
+Abstract type `file_base_object` that handles MPI initialization and exposes `myrank`/`procs_number`. All file types extend this. It holds the communicator and the error of the operation going on: the procedures
 `note` the errors, and the public ones end with `conclude(error)`, which returns the error or aborts; `agree` shares it, only where the caller
 passes `error` (a process that aborts leaves nobody waiting). The type and the codes are in `motion_error_object.F90`.
 
