@@ -121,6 +121,7 @@ type, extends(file_base_object) :: xdmf_file_object
    logical :: is_readonly=.false. !< Opened for reading.
    character(:), allocatable :: async_tags           !< Asyncronous tags data, only `1:async_tags_len` is meaningful.
    integer(I8P)              :: async_tags_len=0_I8P !< Asyncronous tags data length, bytes used in `async_tags`.
+   integer(I8P), private     :: async_tags_size=0_I8P !< Length of `async_tags`: `len` is wrong after `move_alloc`, nvfortran 26.9.
    type(xml_file) :: dom              !< XMDF file parsed as linearized DOM.
    contains
       ! public methods
@@ -196,8 +197,8 @@ contains
    if (.not.self%is_async .and. self%xml /= 0_I4P) then
       if (.not.self%is_readonly) then
          call self%put_end_tag(name='Xdmf')
-         ! a full disk shows here and not at the close: a close that fails is done again by nvfortran 26.9 at the end of the program,
-         ! which aborts (szaghi/HDFor#3, B3)
+         ! a full disk shows here and not at the close: nvfortran 26.9 does again a close that fails when the program ends, which
+         ! aborts (szaghi/HDFor#3, B3)
          flush(unit=self%xml, iostat=io)
          call self%note_io(io)
       endif
@@ -231,6 +232,7 @@ contains
    io = 0_I4P
    self%async_tags = ''
    self%async_tags_len = 0_I8P
+   self%async_tags_size = 0_I8P
    self%filename = trim(adjustl(filename))
    self%is_readonly = act_==FILE_PARAMETERS%FILE_ACTION_READONLY
    if (self%myrank/=0_I4P) self%is_async = .true.
@@ -610,13 +612,12 @@ contains
    character(*),            intent(in)    :: tag_text !< Tag text to append.
    character(:), allocatable              :: buffer   !< Grown buffer.
    integer(I8P)                           :: n        !< Bytes to append, trailing new line included.
-   integer(I8P)                           :: capacity !< Current buffer capacity.
    integer(I8P)                           :: wanted   !< Wanted buffer capacity.
 
    n = len(tag_text, kind=I8P) + 1_I8P
-   capacity = 0_I8P ; if (allocated(self%async_tags)) capacity = len(self%async_tags, kind=I8P)
-   if (self%async_tags_len + n > capacity) then
-      wanted = max(2_I8P * capacity, self%async_tags_len + n, ASYNC_TAGS_CHUNK)
+   if (.not.allocated(self%async_tags)) self%async_tags_size = 0_I8P
+   if (self%async_tags_len + n > self%async_tags_size) then
+      wanted = max(2_I8P * self%async_tags_size, self%async_tags_len + n, ASYNC_TAGS_CHUNK)
       if (wanted > ASYNC_TAGS_MAX) then
          call self%note(MOTION_ERROR_TOO_LARGE, 'the XDMF tags of a process exceed '//trim(str(ASYNC_TAGS_MAX))// &
                                                 ' bytes, they cannot be gathered by MPI')
@@ -625,6 +626,7 @@ contains
       allocate(character(len=wanted) :: buffer)
       if (self%async_tags_len > 0_I8P) buffer(1:self%async_tags_len) = self%async_tags(1:self%async_tags_len)
       call move_alloc(from=buffer, to=self%async_tags)
+      self%async_tags_size = wanted
    endif
    self%async_tags(self%async_tags_len+1_I8P:self%async_tags_len+n-1_I8P) = tag_text
    self%async_tags(self%async_tags_len+n:self%async_tags_len+n) = NL
@@ -919,6 +921,7 @@ contains
    if (.not.allocated(self%async_tags)) then ! nothing has been appended, normalize the buffer
       self%async_tags = ''
       self%async_tags_len = 0_I8P
+      self%async_tags_size = 0_I8P
    endif
 
    if (self%procs_number==1) return ! no multi MPI procs, nothing to gather
@@ -955,6 +958,7 @@ contains
                     0_I4P, self%comm, mpi_error_)
    if (self%myrank==0_I4P) then
       self%async_tags_len = all_async_tags_len
+      self%async_tags_size = all_async_tags_len
       call move_alloc(from=recvbuf, to=self%async_tags) ! avoids copying the whole gathered buffer
    endif
    endsubroutine join_async_tags
