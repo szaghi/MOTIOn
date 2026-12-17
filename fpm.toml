@@ -21,7 +21,7 @@ mpi = "*"
 BeFoR64 = { git = "https://github.com/szaghi/BeFoR64" }
 FACE = { git = "https://github.com/szaghi/FACE" }
 FoXy = { git = "https://github.com/szaghi/FoXy" }
-HDFor = { git = "https://github.com/szaghi/HDFor", tag = "v0.4.0" }
+HDFor = { git = "https://github.com/szaghi/HDFor", tag = "v0.6.0" }
 PENF = { git = "https://github.com/szaghi/PENF" }
 StringiFor = { git = "https://github.com/szaghi/StringiFor" }
 

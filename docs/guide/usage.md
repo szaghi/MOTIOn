@@ -395,7 +395,7 @@ endif
 | `MOTION_ERROR_STATE` | the file is not open; or, closing a file of all the processes, this process had an error before and the file is given up |
 | `MOTION_ERROR_ARGUMENT` | an argument is missing or unknown |
 | `MOTION_ERROR_NOT_FOUND` | there is no dataset of that name |
-| `MOTION_ERROR_KIND`, `MOTION_ERROR_SHAPE` | the array is of another kind, or has another number of elements; it is left as it was |
+| `MOTION_ERROR_KIND`, `MOTION_ERROR_SHAPE` | the array is of a kind that does not hold all the values of the dataset, as `R4P` for `R8P`, or has another number of elements; it is left as it was |
 | `MOTION_ERROR_SIGNATURE`, `MOTION_ERROR_FORMAT`, `MOTION_ERROR_CHECKSUM`, `MOTION_ERROR_UNSUPPORTED` | the file is not HDF5, is damaged, or holds something that is not read |
 | `MOTION_ERROR_UNSUPPORTED` | one file for all the processes is asked to a MOTIOn compiled without it |
 | `MOTION_ERROR_TOO_LARGE` | the XDMF tags of all the processes exceed the 2 GB that MPI gathers |
