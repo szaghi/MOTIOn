@@ -13,7 +13,7 @@ BeFoR64    = https://github.com/szaghi/BeFoR64
 FACE       = https://github.com/szaghi/FACE
 FoXy       = https://github.com/szaghi/FoXy
 # HDF5 files in Fortran: no HDF5 library. A tag, because its version decides the bytes of the files
-HDFor      = https://github.com/szaghi/HDFor :: tag=v0.1.2 :: src=src/lib
+HDFor      = https://github.com/szaghi/HDFor :: tag=v0.2.0 :: src=src/lib
 PENF       = https://github.com/szaghi/PENF
 StringiFor = https://github.com/szaghi/StringiFor
 
