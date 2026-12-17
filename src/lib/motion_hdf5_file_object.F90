@@ -150,6 +150,7 @@ type, extends(file_base_object) :: hdf5_file_object
                                save_dataset_I1P_0D !< Save dataset in dataspace.
       ! private methods
       procedure, pass(self), private :: report              !< End an operation with the error of HDFor.
+      procedure, pass(self), private :: report_save         !< End a save with its error.
       procedure, pass(self), private :: load_dataset_R8P_7D !< Load dataset in dataspace, kind R8P, rank 7D.
       procedure, pass(self), private :: load_dataset_R8P_6D !< Load dataset in dataspace, kind R8P, rank 6D.
       procedure, pass(self), private :: load_dataset_R8P_5D !< Load dataset in dataspace, kind R8P, rank 5D.
@@ -311,10 +312,9 @@ contains
    !< not well, so every process has an error when the file is closed, and no superblock is written. Nothing for other files.
    class(hdf5_file_object), intent(inout) :: self    !< File handler.
 #ifdef MOTION_SHARED_FILE
-   type(hdf5_error)                       :: ignored !< The error of the declaration below.
+   type(hdf5_error)                       :: ignored !< The error of a file that is not open to be written.
 
-   if (self%is_shared .and. associated(self%hdf5)) &
-      call self%hdf5%declare('spoiled', 0._R8P, [1_I8P], ignored, owner=-1_I4P) ! an owner that is not there marks the file broken
+   if (self%is_shared .and. associated(self%hdf5)) call self%hdf5%abandon(ignored)
 #endif
    endsubroutine spoil
 
@@ -526,6 +526,17 @@ contains
    call self%conclude(error)
    endsubroutine report
 
+   subroutine report_save(self, failure, error)
+   !< End a save with its error. A file of all the processes is then given up, whoever found the error: the dataset is declared, and
+   !< would be there with zeros. HDFor gives it up only for what fails while it writes, not for what it refuses.
+   class(hdf5_file_object), intent(inout)         :: self    !< File handler.
+   type(hdf5_error),        intent(in)            :: failure !< The error of the save.
+   type(motion_error),      intent(out), optional :: error   !< The error.
+
+   if (failure%failed()) call self%spoil
+   call self%report(failure, error)
+   endsubroutine report_save
+
    subroutine find_dims(self, dset_name, n, nd, failure)
    !< Find the dimensions of a dataset to load into an array of `n` elements.
    class(hdf5_file_object),   intent(inout) :: self      !< File handler.
@@ -563,7 +574,6 @@ contains
    elseif (size(nd) < 1 .or. size(nd) > 7) then
       call failure%set(HDF5_ERROR_SHAPE, 'a dataspace of '//trim(str(size(nd), .true.))//' dimensions')
    endif
-   if (failure%failed()) call self%spoil ! HDFor will not see this dataset
    endsubroutine save_dims
 
    pure function is_same(a, b)

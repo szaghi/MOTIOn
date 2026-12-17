@@ -199,8 +199,9 @@ end program one_file
 - **A field of the nodes** is declared with `field_center=XDMF_PARAMETERS%XDMF_ATTR_CENTER_NODE`, a number for each block with
   `XDMF_ATTR_CENTER_GRID`. What goes in the XDMF file (`XDMF_DATAITEM_NUMBER_FORMAT_XML`) is not declared.
 - **A declared dataset that nobody saves** stays in the file, with zeros.
-- **An error of one process**, such as a dataset that is not declared or a full disk, is an error for all when the file is closed: the file is
-  not finished, and must not be used. So is a declaration that is not the same on all.
+- **An error of one process**, such as a dataset that is not declared or a full disk, is an error for all when the file is closed, also if the
+  process is alone: the file is not finished, and no reader opens it. So is a declaration that is not the same on all. After a save that
+  failed, write the file again from the start.
 - **The same program writes both**: in a file for each process the two declarations only fill `xh5f%blocks`, the table of the blocks of all the processes.
 - **To read it** each process opens the file by itself, as any other.
 
@@ -340,7 +341,7 @@ endif
 | `MOTION_ERROR_OPEN` | a file does not exist, or cannot be opened or created |
 | `MOTION_ERROR_EXISTS` | the file of `newfile`, or a dataset of that name, exists |
 | `MOTION_ERROR_IO` | the system refused a read or a write: a full disk |
-| `MOTION_ERROR_STATE` | the file is not open |
+| `MOTION_ERROR_STATE` | the file is not open; or, closing a file of all the processes, this process had an error before and the file is given up |
 | `MOTION_ERROR_ARGUMENT` | an argument is missing or unknown |
 | `MOTION_ERROR_NOT_FOUND` | there is no dataset of that name |
 | `MOTION_ERROR_KIND`, `MOTION_ERROR_SHAPE` | the array is of another kind, or has another number of elements; it is left as it was |

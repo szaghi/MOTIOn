@@ -273,7 +273,7 @@
 
    call save_dims(self, [1_I8P], dims, failure)
    if (.not.failure%failed()) call SAVE_KKP(self, trim(adjustl(dset_name)), dims, [dset], failure)
-   call self%report(failure, error)
+   call self%report_save(failure, error)
    endsubroutine SAVE_DATASET_KKP_0D
 
    subroutine SAVE_DATASET_KKP_1D(self, dset_name, nd, dset, error)
@@ -294,7 +294,7 @@
          call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
       endif
    endif
-   call self%report(failure, error)
+   call self%report_save(failure, error)
    endsubroutine SAVE_DATASET_KKP_1D
 
    subroutine SAVE_DATASET_KKP_2D(self, dset_name, nd, dset, error)
@@ -315,7 +315,7 @@
          call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
       endif
    endif
-   call self%report(failure, error)
+   call self%report_save(failure, error)
    endsubroutine SAVE_DATASET_KKP_2D
 
    subroutine SAVE_DATASET_KKP_3D(self, dset_name, nd, dset, error)
@@ -336,7 +336,7 @@
          call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
       endif
    endif
-   call self%report(failure, error)
+   call self%report_save(failure, error)
    endsubroutine SAVE_DATASET_KKP_3D
 
    subroutine SAVE_DATASET_KKP_4D(self, dset_name, nd, dset, error)
@@ -357,7 +357,7 @@
          call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
       endif
    endif
-   call self%report(failure, error)
+   call self%report_save(failure, error)
    endsubroutine SAVE_DATASET_KKP_4D
 
    subroutine SAVE_DATASET_KKP_5D(self, dset_name, nd, dset, error)
@@ -378,7 +378,7 @@
          call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
       endif
    endif
-   call self%report(failure, error)
+   call self%report_save(failure, error)
    endsubroutine SAVE_DATASET_KKP_5D
 
    subroutine SAVE_DATASET_KKP_6D(self, dset_name, nd, dset, error)
@@ -399,7 +399,7 @@
          call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
       endif
    endif
-   call self%report(failure, error)
+   call self%report_save(failure, error)
    endsubroutine SAVE_DATASET_KKP_6D
 
    subroutine SAVE_DATASET_KKP_7D(self, dset_name, nd, dset, error)
@@ -420,7 +420,7 @@
          call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
       endif
    endif
-   call self%report(failure, error)
+   call self%report_save(failure, error)
    endsubroutine SAVE_DATASET_KKP_7D
 #undef KKP
 #undef VARTYPE

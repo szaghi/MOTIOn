@@ -450,12 +450,12 @@ contains
 
    subroutine close_bad(code, what)
    !< Close a file that cannot be finished: every process has the error, and it is not an HDF5 file.
-   integer(I4P), intent(in) :: code !< The code expected, where several processes write.
+   integer(I4P), intent(in) :: code !< The code expected by this process: `MOTION_OK` if the file is a good one all the same.
    character(*), intent(in) :: what !< What went wrong.
 
    call xh5f%close_file(error=error)
-   call check(merge(code, MOTION_OK, np > 1_I4P), 'close the file after '//what)
-   if (np == 1_I4P) return
+   call check(code, 'close the file after '//what)
+   if (code == MOTION_OK) return
    call xh5f%open_file(filename_hdf5=BASE//'-bad.h5', error=error)
    call require(error%failed(), 'the file is not a good one after '//what)
    endsubroutine close_bad
@@ -513,7 +513,7 @@ contains
    call check(MOTION_ERROR_ARGUMENT, 'a field of another center')
    call xh5f%declare_field(field_name='q', field_kind='R8P', error=error)
    call check(MOTION_OK, 'a field declared after some errors')
-   ! saving
+   ! saving: the process that has the error gives the file up, also if it is alone, and has a code of its own when it closes it
    call xh5f%save_block_field(xdmf_field_name='q', nd=[2_I8P, 2_I8P, 2_I8P], field=q, &
                               hdf5_field_name=trim(name_of(rank + 1_I4P))//'-q', error=error)
    call check(MOTION_OK, 'the field saved')
@@ -521,7 +521,8 @@ contains
       call xh5f%save_block_field(xdmf_field_name='r', nd=[2_I8P, 2_I8P, 2_I8P], field=q, error=error)
       call check(merge(MOTION_ERROR_STATE, MOTION_OK, np > 1_I4P), 'a field that is not declared')
    endif
-   call close_bad(MOTION_ERROR_IO, 'a field that is not declared')
+   call close_bad(merge(merge(MOTION_ERROR_STATE, MOTION_ERROR_IO, rank == np - 1_I4P), MOTION_OK, np > 1_I4P), &
+                  'a field that is not declared')
    call open_bad
    call xh5f%declare_field(field_name='q', field_kind='R8P', error=error)
    if (rank == 0_I4P) then
@@ -529,7 +530,7 @@ contains
                                  hdf5_field_name='block_1-q', error=error)
       call check(MOTION_ERROR_SHAPE, 'a field of another shape')
    endif
-   call close_bad(MOTION_ERROR_IO, 'a field of another shape')
+   call close_bad(merge(MOTION_ERROR_STATE, MOTION_ERROR_IO, rank == 0_I4P), 'a field of another shape')
    ! errors that MOTIOn finds itself, before HDFor
    call open_bad
    call xh5f%declare_field(field_name='q', field_kind='R8P', error=error)
@@ -538,21 +539,22 @@ contains
                                  error=error)
       call check(MOTION_ERROR_SHAPE, 'an array smaller than its dataset')
    endif
-   call close_bad(MOTION_ERROR_IO, 'an array smaller than its dataset')
+   call close_bad(merge(MOTION_ERROR_STATE, MOTION_ERROR_IO, rank == 0_I4P), 'an array smaller than its dataset')
    call open_bad
    if (rank == np - 1_I4P) then
       call xh5f%open_block(block_type=XH5F_PARAMETERS%XH5F_BLOCK_CURVILINEAR, block_name=trim(name_of(np)), &
                            nijk=[2_I8P, 2_I8P, 2_I8P], error=error)
       call check(MOTION_ERROR_ARGUMENT, 'a block without its nodes')
    endif
-   call close_bad(MOTION_ERROR_IO, 'a block without its nodes')
+   call close_bad(merge(MOTION_ERROR_STATE, MOTION_ERROR_IO, rank == np - 1_I4P), 'a block without its nodes')
    call xh5f%open_file(filename_hdf5=BASE//'-bad.h5', act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE, shared=.true., error=error)
    if (rank == 0_I4P) call xh5f%open_block(block_type='round', error=error)
-   call close_bad(MOTION_ERROR_IO, 'a block of an unknown type, without an XDMF file')
+   call close_bad(merge(MOTION_ERROR_STATE, MOTION_ERROR_IO, rank == 0_I4P), &
+                  'a block of an unknown type, without an XDMF file')
    call open_bad
    call xh5f%declare_field(field_name=merge('q', 'r', rank == 0_I4P), field_kind='R8P', error=error)
    call check(MOTION_OK, 'a field, another on the first process')
-   call close_bad(MOTION_ERROR_STATE, 'fields that are not the same')
+   call close_bad(merge(MOTION_ERROR_STATE, MOTION_OK, np > 1_I4P), 'fields that are not the same')
    endsubroutine test_errors
 
    subroutine test_full_disk(directory)
@@ -562,8 +564,10 @@ contains
    integer(I8P), parameter  :: n = 200_I8P     !< Cells of a block in a direction.
    integer(I4P)             :: nb              !< My blocks.
    integer(I4P)             :: b               !< Counter.
+   logical                  :: has_failed      !< The save has failed here.
 
    nb = merge(1_I4P, 0_I4P, rank == np - 1_I4P)
+   has_failed = .false.
    call xh5f%open_file(filename_hdf5=directory//'/full-shared.h5', filename_xdmf=directory//'/full-shared.xdmf', shared=.true., &
                        act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE, error=error)
    call check(MOTION_OK, 'files on a small disk')
@@ -577,10 +581,11 @@ contains
       call xh5f%open_block(block_type=XH5F_PARAMETERS%XH5F_BLOCK_CARTESIAN_UNIFORM, block_name='b', nijk=[n, n, n], &
                            emin=[0._R8P, 0._R8P, 0._R8P], dxyz=[1._R8P, 1._R8P, 1._R8P], error=error)
       call xh5f%save_block_field(xdmf_field_name='large', nd=[n, n, n], field=p, error=error)
+      has_failed = error%failed()
       call xh5f%close_block(error=error)
    endif
    call xh5f%close_file(error=error)
-   call check(MOTION_ERROR_IO, 'a full disk')
+   call check(merge(MOTION_ERROR_STATE, MOTION_ERROR_IO, has_failed), 'a full disk')
    endsubroutine test_full_disk
 
    subroutine test_large(directory)
