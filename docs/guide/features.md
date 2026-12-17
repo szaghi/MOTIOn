@@ -15,6 +15,8 @@ title: Features
 | default | one for each process | nobody, to open and to write; the XDMF file is gathered from all |
 | `shared=.true.` | one for all the processes | all, to open, declare and close; each writes its blocks on its own, by MPI-IO |
 
+Either can be [compressed](usage.md#compressed-files), `compression=level`, without any loss: every HDF5 reader reads it.
+
 With [`set_metadata`](usage.md#files-that-say-what-they-hold) a file says what it holds: blocks, ghost layers, levels, fields, units, time, iteration and constants of
 the run. A program reads it without MOTIOn and without the XDMF file: [XH5F v1 layout](xh5f-v1.md).
 

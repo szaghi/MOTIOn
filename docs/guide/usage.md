@@ -198,7 +198,8 @@ end program one_file
 - **The name of a dataset** is `<block>-<field>` if `save_block_field` gets no `hdf5_field_name`; one given must be that too.
 - **A field of the nodes** is declared with `field_center=XDMF_PARAMETERS%XDMF_ATTR_CENTER_NODE`, a number for each block with
   `XDMF_ATTR_CENTER_GRID`. What goes in the XDMF file (`XDMF_DATAITEM_NUMBER_FORMAT_XML`) is not declared.
-- **A declared dataset that nobody saves** stays in the file, with zeros. A block that nobody opens is not in the [header](#files-that-say-what-they-hold), if there is one.
+- **On NFS it is slow** with many small fields, tens of times slower than a file for each process: see [the measures](performance.md#one-file-on-nfs).
+- **A declared dataset that nobody saves** stays in the file, with zeros; in a [compressed](#compressed-files) file it is an error. A block that nobody opens is not in the [header](#files-that-say-what-they-hold), if there is one.
 - **An error of one process**, such as a dataset that is not declared or a full disk, is an error for all when the file is closed, also if the
   process is alone: the file is not finished, and no reader opens it. So is a declaration that is not the same on all. After a save that
   failed, write the file again from the start.
@@ -207,6 +208,24 @@ end program one_file
 
 It needs the part of HDFor that uses MPI, which the modes of MOTIOn's `fobos` compile; see
 [Installation](installation.md#one-file-for-all-the-processes) for your project. Without it `shared=.true.` is the error `MOTION_ERROR_UNSUPPORTED`.
+
+## Compressed files
+
+With `compression` the HDF5 file is smaller: the fields, and the nodes of curvilinear blocks, go through the shuffle and deflate filters of HDF5, which every
+HDF5 reader undoes by itself. Nothing is lost: what is read back has the same bits.
+
+```fortran
+call xh5f%open_file(filename_hdf5=rank_filename, filename_xdmf='sim.xdmf', act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE, compression=3)
+```
+
+- **The level** goes from 0, no compression, the default, to 9. It costs time: see [what it gives and what it costs](performance.md#compressed-checkpoints).
+- **The rest of the program does not change**, and neither does the XDMF file. `load_block_field` and `load_dataset` read compressed files as the others.
+- **A dataset under 1 kB is not compressed**, because it would be larger, and neither is the [header](#files-that-say-what-they-hold).
+- **With `shared=.true.`** all the processes ask for the same level. Each compresses what it saves, and keeps it in memory, compressed, until the file is closed,
+  because the place of a block depends on the size of those before it. A compressed field that is declared must be saved: if it is not, all have the error
+  `MOTION_ERROR_STATE` when the file is closed, where without compression it would read as zeros.
+
+`hdf5%open_file` takes `compression` too: there every dataset of 1 kB or more is compressed.
 
 ## Files that say what they hold
 

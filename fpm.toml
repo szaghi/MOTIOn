@@ -69,3 +69,8 @@ main = "motion_errors_mpi_test.F90"
 name = "motion_xh5f_header_mpi_test"
 source-dir = "src/tests"
 main = "motion_xh5f_header_mpi_test.F90"
+
+[[test]]
+name = "motion_compression_mpi_test"
+source-dir = "src/tests"
+main = "motion_compression_mpi_test.F90"

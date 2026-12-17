@@ -5,7 +5,7 @@ title: Performance
 # Performance
 
 MOTIOn wrote its HDF5 files with the HDF5 library until it moved to [HDFor](https://github.com/szaghi/HDFor). This page compares the time
-of a checkpoint before and after.
+of a checkpoint before and after, and says what compression gives and costs.
 
 ## A checkpoint, with the HDF5 library and with HDFor
 
@@ -36,9 +36,64 @@ fast. With the files in memory the library counts for more:
 Medians of 21 as above, on a workstation in use (Intel Core i9-13900KF), the same versions of the libraries. Two sessions of the gfortran
 cases differ by up to 10 points: read them as "not slower". The nvfortran ones repeat within 2.
 
+## Compressed checkpoints
+
+What [`compression`](usage.md#compressed-files) gives depends on the data. Two sets of fields in double precision, read from files that a
+flow solver wrote, are saved by 4 processes, each in its own file:
+
+- **smooth**: a supersonic flow over a wedge, 1280 fields of 47 kB, 59.9 MB. Much of the domain is a uniform flow.
+- **turbulent**: a turbulent boundary layer, 320 fields of 1.3 MB, 407 MB.
+
+| Data | Level | Size | Write, NFS | Read, NFS | Write, memory | Read, memory |
+|---|---|---|---|---|---|---|
+| smooth | 0 | 100 % | 0.090 s | 0.047 s | 0.008 s | 0.006 s |
+| smooth | 1 | 13.6 % | 0.075 s | 0.043 s | 0.055 s | 0.039 s |
+| smooth | 3 | 13.3 % | 0.074 s | 0.042 s | 0.055 s | 0.039 s |
+| smooth | 6 | 13.0 % | 0.127 s | 0.043 s | 0.108 s | 0.039 s |
+| smooth | 9 | 12.9 % | 0.148 s | 0.043 s | 0.134 s | 0.039 s |
+| turbulent | 0 | 100 % | 1.203 s | 0.167 s | 0.046 s | 0.027 s |
+| turbulent | 1 | 74.5 % | 3.032 s | 0.923 s | 2.252 s | 0.787 s |
+| turbulent | 3 | 74.1 % | 3.079 s | 0.911 s | 2.309 s | 0.775 s |
+| turbulent | 6 | 73.6 % | 3.623 s | 0.918 s | 2.864 s | 0.782 s |
+| turbulent | 9 | 73.5 % | 6.545 s | 0.917 s | 5.863 s | 0.781 s |
+
+Medians of 11, 2026-12-17; every value read back is the one saved, bit by bit. The files were read just after they were written, so the
+reading times are those of files that the system still holds in memory.
+
+- **Use level 1 to 3.** Above 3 the files shrink by less than 1 % of the data, and at level 9 the writing takes twice as long.
+- **Smooth fields** take an eighth of the space, and on NFS they are not slower to write.
+- **Turbulent fields** keep three quarters of their size: the last digits of a double are noise, which no lossless filter makes smaller.
+  Here the writing took 2.5 times as long: compress them to save space, not time.
+
+- **Machine:** one node of a cluster (Intel Xeon Gold 6338, shared with other jobs), files on NFS 4.2, and in memory (`/dev/shm`).
+- **Software:** gfortran 16.2.0 with `-O2`, Open MPI 5.0.11, HDFor v0.4.0.
+
+## One file on NFS
+
+With [`shared=.true.`](usage.md#one-file-or-many) the writing on NFS is much slower than with a file for each process, compressed or not, and
+the more so the smaller the fields are. The same data, machine and software as above, level 0:
+
+| Data | A file each | One file |
+|---|---|---|
+| smooth, 1280 fields of 47 kB | 0.090 s | 7.9 s |
+| turbulent, 320 fields of 1.3 MB | 1.2 s | 7.8 s |
+
+In memory one file of the smooth fields takes 0.028 s, and both are read in the same time. What costs most is that MPI locks the file at each
+write, which on NFS is a request to the server. The smooth fields again, medians of 3, with the settings of Open MPI 5.0.11:
+
+| Setting | One file |
+|---|---|
+| default | 7.9 s |
+| `OMPI_MCA_fs_ufs_lock_algorithm=3`, lock only the range written | 3.1 s |
+| `OMPI_MCA_io=romio341`, the other MPI-IO of Open MPI | 3.2 s |
+| `OMPI_MCA_fs_ufs_lock_algorithm=1`, no lock | 1.1 s |
+
+All gave the right files, but on one node only: without locks nothing is known of processes on different nodes, whose systems each keep a
+copy of parts of the file. On NFS write a file for each process, or few large fields.
+
 ## Run it
 
-The program takes the directory to write to, the blocks of each process and the number of checkpoints, and prints the seconds of each:
+The program of the first comparison takes the directory to write to, the blocks of each process and the number of checkpoints, and prints the seconds of each:
 
 ```bash
 mpirun -np 32 ./checkpoint /path/to/directory 100 3

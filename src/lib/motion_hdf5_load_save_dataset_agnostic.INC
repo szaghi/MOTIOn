@@ -41,12 +41,13 @@
    endselect
    endsubroutine LOAD_KKP
 
-   subroutine SAVE_KKP(self, dset_name, nd, dset, failure)
+   subroutine SAVE_KKP(self, dset_name, nd, dset, level, failure)
    !< Save the first elements of an array with other dimensions.
    class(hdf5_file_object), intent(inout)                  :: self                 !< File handler.
    character(*),            intent(in)                     :: dset_name            !< Dataset name.
    integer(I8P),            intent(in)                     :: nd(:)                !< Dimensions of the dataset.
    VARTYPE(KKP),            intent(in), contiguous, target :: dset(:)              !< Elements.
+   integer(I4P),            intent(in)                     :: level                !< Level of compression.
    type(hdf5_error),        intent(inout)                  :: failure              !< The error.
    VARTYPE(KKP), pointer, contiguous :: p2(:,:) !< The elements with 2 dimensions.
    VARTYPE(KKP), pointer, contiguous :: p3(:,:,:) !< The elements with 3 dimensions.
@@ -58,25 +59,25 @@
    case(0)
       call self%hdf5%write(dset_name, dset(1), failure)
    case(1)
-      call self%hdf5%write(dset_name, dset(1:nd(1)), failure)
+      call self%hdf5%write(dset_name, dset(1:nd(1)), failure, compression=level)
    case(2)
       p2(1:nd(1),1:nd(2)) => dset(1:product(nd))
-      call self%hdf5%write(dset_name, p2, failure)
+      call self%hdf5%write(dset_name, p2, failure, compression=level)
    case(3)
       p3(1:nd(1),1:nd(2),1:nd(3)) => dset(1:product(nd))
-      call self%hdf5%write(dset_name, p3, failure)
+      call self%hdf5%write(dset_name, p3, failure, compression=level)
    case(4)
       p4(1:nd(1),1:nd(2),1:nd(3),1:nd(4)) => dset(1:product(nd))
-      call self%hdf5%write(dset_name, p4, failure)
+      call self%hdf5%write(dset_name, p4, failure, compression=level)
    case(5)
       p5(1:nd(1),1:nd(2),1:nd(3),1:nd(4),1:nd(5)) => dset(1:product(nd))
-      call self%hdf5%write(dset_name, p5, failure)
+      call self%hdf5%write(dset_name, p5, failure, compression=level)
    case(6)
       p6(1:nd(1),1:nd(2),1:nd(3),1:nd(4),1:nd(5),1:nd(6)) => dset(1:product(nd))
-      call self%hdf5%write(dset_name, p6, failure)
+      call self%hdf5%write(dset_name, p6, failure, compression=level)
    case(7)
       p7(1:nd(1),1:nd(2),1:nd(3),1:nd(4),1:nd(5),1:nd(6),1:nd(7)) => dset(1:product(nd))
-      call self%hdf5%write(dset_name, p7, failure)
+      call self%hdf5%write(dset_name, p7, failure, compression=level)
    endselect
    endsubroutine SAVE_KKP
 
@@ -103,7 +104,7 @@
       if (self%is_shared) call self%hdf5%declare(dset_name, mold, nd, failure, owner=0_I4P)
 #endif
       if (.not.failure%failed() .and. (.not.self%is_shared .or. self%myrank == 0_I4P)) &
-         call SAVE_KKP(self, dset_name, nd, dset, failure)
+         call SAVE_KKP(self, dset_name, nd, dset, 0_I4P, failure)
    endif
    call self%report_save(failure, error)
    endsubroutine SAVE_ONCE_KKP
@@ -300,9 +301,10 @@
    type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
    type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
+   integer(I4P)                           :: level     !< Level of compression.
 
-   call save_dims(self, [1_I8P], dims, failure)
-   if (.not.failure%failed()) call SAVE_KKP(self, trim(adjustl(dset_name)), dims, [dset], failure)
+   call save_dims(self, [1_I8P], storage_size(dset) / 8_I4P, dims, level, failure)
+   if (.not.failure%failed()) call SAVE_KKP(self, trim(adjustl(dset_name)), dims, [dset], level, failure)
    call self%report_save(failure, error)
    endsubroutine SAVE_DATASET_KKP_0D
 
@@ -315,13 +317,14 @@
    type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
    type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
+   integer(I4P)                           :: level     !< Level of compression.
 
-   call save_dims(self, shape(dset, kind=I8P), dims, failure)
+   call save_dims(self, shape(dset, kind=I8P), storage_size(dset) / 8_I4P, dims, level, failure)
    if (.not.failure%failed()) then
       if (is_same(dims, shape(dset, kind=I8P)) .and. is_contiguous(dset)) then
-         call self%hdf5%write(trim(adjustl(dset_name)), dset, failure)
+         call self%hdf5%write(trim(adjustl(dset_name)), dset, failure, compression=level)
       else
-         call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
+         call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), level, failure)
       endif
    endif
    call self%report_save(failure, error)
@@ -336,13 +339,14 @@
    type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
    type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
+   integer(I4P)                           :: level     !< Level of compression.
 
-   call save_dims(self, shape(dset, kind=I8P), dims, failure)
+   call save_dims(self, shape(dset, kind=I8P), storage_size(dset) / 8_I4P, dims, level, failure)
    if (.not.failure%failed()) then
       if (is_same(dims, shape(dset, kind=I8P)) .and. is_contiguous(dset)) then
-         call self%hdf5%write(trim(adjustl(dset_name)), dset, failure)
+         call self%hdf5%write(trim(adjustl(dset_name)), dset, failure, compression=level)
       else
-         call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
+         call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), level, failure)
       endif
    endif
    call self%report_save(failure, error)
@@ -357,13 +361,14 @@
    type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
    type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
+   integer(I4P)                           :: level     !< Level of compression.
 
-   call save_dims(self, shape(dset, kind=I8P), dims, failure)
+   call save_dims(self, shape(dset, kind=I8P), storage_size(dset) / 8_I4P, dims, level, failure)
    if (.not.failure%failed()) then
       if (is_same(dims, shape(dset, kind=I8P)) .and. is_contiguous(dset)) then
-         call self%hdf5%write(trim(adjustl(dset_name)), dset, failure)
+         call self%hdf5%write(trim(adjustl(dset_name)), dset, failure, compression=level)
       else
-         call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
+         call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), level, failure)
       endif
    endif
    call self%report_save(failure, error)
@@ -378,13 +383,14 @@
    type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
    type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
+   integer(I4P)                           :: level     !< Level of compression.
 
-   call save_dims(self, shape(dset, kind=I8P), dims, failure)
+   call save_dims(self, shape(dset, kind=I8P), storage_size(dset) / 8_I4P, dims, level, failure)
    if (.not.failure%failed()) then
       if (is_same(dims, shape(dset, kind=I8P)) .and. is_contiguous(dset)) then
-         call self%hdf5%write(trim(adjustl(dset_name)), dset, failure)
+         call self%hdf5%write(trim(adjustl(dset_name)), dset, failure, compression=level)
       else
-         call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
+         call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), level, failure)
       endif
    endif
    call self%report_save(failure, error)
@@ -399,13 +405,14 @@
    type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
    type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
+   integer(I4P)                           :: level     !< Level of compression.
 
-   call save_dims(self, shape(dset, kind=I8P), dims, failure)
+   call save_dims(self, shape(dset, kind=I8P), storage_size(dset) / 8_I4P, dims, level, failure)
    if (.not.failure%failed()) then
       if (is_same(dims, shape(dset, kind=I8P)) .and. is_contiguous(dset)) then
-         call self%hdf5%write(trim(adjustl(dset_name)), dset, failure)
+         call self%hdf5%write(trim(adjustl(dset_name)), dset, failure, compression=level)
       else
-         call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
+         call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), level, failure)
       endif
    endif
    call self%report_save(failure, error)
@@ -420,13 +427,14 @@
    type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
    type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
+   integer(I4P)                           :: level     !< Level of compression.
 
-   call save_dims(self, shape(dset, kind=I8P), dims, failure)
+   call save_dims(self, shape(dset, kind=I8P), storage_size(dset) / 8_I4P, dims, level, failure)
    if (.not.failure%failed()) then
       if (is_same(dims, shape(dset, kind=I8P)) .and. is_contiguous(dset)) then
-         call self%hdf5%write(trim(adjustl(dset_name)), dset, failure)
+         call self%hdf5%write(trim(adjustl(dset_name)), dset, failure, compression=level)
       else
-         call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
+         call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), level, failure)
       endif
    endif
    call self%report_save(failure, error)
@@ -441,13 +449,14 @@
    type(motion_error), intent(out), optional :: error  !< The error: without it a failure stops the program.
    type(hdf5_error)                       :: failure   !< The error, local var.
    integer(I8P), allocatable              :: dims(:)   !< Dimensions of the dataset.
+   integer(I4P)                           :: level     !< Level of compression.
 
-   call save_dims(self, shape(dset, kind=I8P), dims, failure)
+   call save_dims(self, shape(dset, kind=I8P), storage_size(dset) / 8_I4P, dims, level, failure)
    if (.not.failure%failed()) then
       if (is_same(dims, shape(dset, kind=I8P)) .and. is_contiguous(dset)) then
-         call self%hdf5%write(trim(adjustl(dset_name)), dset, failure)
+         call self%hdf5%write(trim(adjustl(dset_name)), dset, failure, compression=level)
       else
-         call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), failure)
+         call SAVE_KKP(self, trim(adjustl(dset_name)), dims, reshape(dset, [size(dset, kind=I8P)]), level, failure)
       endif
    endif
    call self%report_save(failure, error)

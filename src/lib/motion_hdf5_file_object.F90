@@ -35,6 +35,7 @@ type, extends(file_base_object) :: hdf5_file_object
    integer(I8P), allocatable, private :: nd(:)        !< Dimensions of the open dataspace.
    logical                            :: is_shared=.false. !< All the processes of the communicator write this one file.
    logical, private                   :: is_new=.false.    !< The file is open to be written.
+   integer(I4P), private              :: compression=0_I4P !< Level of compression of the datasets, 0 (none) to 9.
    contains
       ! public methods
       procedure, pass(self) :: h5f_initialize !< Initialize HDF5 fortran interface.
@@ -166,6 +167,7 @@ type, extends(file_base_object) :: hdf5_file_object
       procedure, pass(self), private :: save_once_I2P       !< Save a dataset that the file has once, kind I2P.
       procedure, pass(self), private :: save_once_I1P       !< Save a dataset that the file has once, kind I1P.
       procedure, pass(self), private :: save_once_text      !< Save a dataset that the file has once, text.
+      procedure, pass(self), private :: level_of            !< Return the level of compression of a dataset.
       procedure, pass(self), private :: report              !< End an operation with the error of HDFor.
       procedure, pass(self), private :: report_save         !< End a save with its error.
       procedure, pass(self), private :: load_dataset_R8P_7D !< Load dataset in dataspace, kind R8P, rank 7D.
@@ -346,6 +348,7 @@ contains
    character(:), allocatable              :: mine           !< Name of the file for this process.
    character(:), allocatable              :: first          !< Name of the file for the first process.
    integer(I4P)                           :: n              !< Its length.
+   integer(I4P)                           :: level          !< Level of compression of the first process.
    logical                                :: is_there       !< A new file exists already.
    integer(I4P)                           :: mpi_error_     !< MPI status.
 
@@ -360,12 +363,16 @@ contains
    endif
    call MPI_BCAST(first, n, MPI_CHARACTER, 0_I4P, self%comm, mpi_error_)
    call MPI_BCAST(is_there, 1_I4P, MPI_LOGICAL, 0_I4P, self%comm, mpi_error_)
+   level = self%compression
+   call MPI_BCAST(level, 1_I4P, MPI_INTEGER, 0_I4P, self%comm, mpi_error_)
    if (act /= FILE_PARAMETERS%FILE_ACTION_NEWFILE .and. act /= FILE_PARAMETERS%FILE_ACTION_OVERWRITE) then
       call self%note(HDF5_ERROR_ARGUMENT, 'file action "'//act//'" is unknown')
    elseif (mine /= first) then
       call self%note(HDF5_ERROR_ARGUMENT, mine//': a file written by all the processes has one name, the first process has '//first)
    elseif (is_there) then
       call self%note(HDF5_ERROR_EXISTS, mine//': the file exists')
+   elseif (self%compression /= level) then
+      call self%note(HDF5_ERROR_ARGUMENT, mine//': a file written by all the processes has one level of compression')
    endif
    ! creating the file is collective: no process goes there if one has an error
    if (is_error_taken) then
@@ -380,17 +387,20 @@ contains
 #endif
    endsubroutine create_shared
 
-   subroutine open_file(self, filename, act, comm, error, shared)
+   subroutine open_file(self, filename, act, comm, error, shared, compression)
    !< Open HDF5 file.
    !<
    !< With `shared` a file to write is one for all the processes of the communicator, which all open and close it; each dataset
    !< is declared by all of them, with `declare_dataset`, and saved by its owner. A file to read is opened by each process alone.
+   !<
+   !< With `compression` the datasets to write are shuffled and deflated, but those so small that it would not pay.
    class(hdf5_file_object), intent(inout)        :: self     !< File handler.
    character(*),            intent(in)           :: filename !< File name.
    character(*),            intent(in), optional :: act      !< File action ['readonly, overwrite'...].
    integer(I4P),            intent(in), optional :: comm     !< MPI communicator, MPI_COMM_WORLD by default.
    type(motion_error),      intent(out), optional :: error   !< The error: without it a failure stops the program.
    logical,                 intent(in), optional :: shared   !< One file for all the processes, .false. by default.
+   integer(I4P),            intent(in), optional :: compression !< Level of compression, from 0, none, the default, to 9.
    character(:), allocatable                     :: act_     !< File action, local var.
    type(hdf5_error)                              :: failure  !< The error.
    logical                                       :: is_there !< The file exists.
@@ -404,11 +414,15 @@ contains
    call self%file_base_object%initialize(comm=comm)
    self%filename = trim(adjustl(filename))
    self%is_shared = .false. ; if (present(shared)) self%is_shared = shared .and. act_ /= FILE_PARAMETERS%FILE_ACTION_READONLY
+   self%compression = 0_I4P ; if (present(compression)) self%compression = compression
+   if (self%compression < 0_I4P .or. self%compression > 9_I4P) &
+      call self%note(HDF5_ERROR_ARGUMENT, self%filename%chars()//': compression '//trim(str(self%compression, .true.))// &
+                                          ' is not a level from 0, none, to 9')
    allocate(self%hdf5)
    ! open file
    if (self%is_shared) then
       call create_shared(self, act_, present(error), failure)
-   else
+   elseif (self%pending_code() == MOTION_OK) then
       select case(act_)
       case(FILE_PARAMETERS%FILE_ACTION_READONLY)
          ! open file in readonly, exit fail if it does not exist
@@ -477,17 +491,23 @@ contains
 #ifdef MOTION_SHARED_FILE
       select case(trim(adjustl(dset_kind)))
       case('R8P')
-         call self%hdf5%declare(trim(adjustl(dset_name)), 0._R8P, nd, failure, owner=owner)
+         call self%hdf5%declare(trim(adjustl(dset_name)), 0._R8P, nd, failure, owner=owner, &
+                                compression=self%level_of(nd, 8_I4P))
       case('R4P')
-         call self%hdf5%declare(trim(adjustl(dset_name)), 0._R4P, nd, failure, owner=owner)
+         call self%hdf5%declare(trim(adjustl(dset_name)), 0._R4P, nd, failure, owner=owner, &
+                                compression=self%level_of(nd, 4_I4P))
       case('I8P')
-         call self%hdf5%declare(trim(adjustl(dset_name)), 0_I8P, nd, failure, owner=owner)
+         call self%hdf5%declare(trim(adjustl(dset_name)), 0_I8P, nd, failure, owner=owner, &
+                                compression=self%level_of(nd, 8_I4P))
       case('I4P')
-         call self%hdf5%declare(trim(adjustl(dset_name)), 0_I4P, nd, failure, owner=owner)
+         call self%hdf5%declare(trim(adjustl(dset_name)), 0_I4P, nd, failure, owner=owner, &
+                                compression=self%level_of(nd, 4_I4P))
       case('I2P')
-         call self%hdf5%declare(trim(adjustl(dset_name)), 0_I2P, nd, failure, owner=owner)
+         call self%hdf5%declare(trim(adjustl(dset_name)), 0_I2P, nd, failure, owner=owner, &
+                                compression=self%level_of(nd, 2_I4P))
       case('I1P')
-         call self%hdf5%declare(trim(adjustl(dset_name)), 0_I1P, nd, failure, owner=owner)
+         call self%hdf5%declare(trim(adjustl(dset_name)), 0_I1P, nd, failure, owner=owner, &
+                                compression=self%level_of(nd, 1_I4P))
       case default
          call failure%set(HDF5_ERROR_ARGUMENT, trim(adjustl(dset_name))//': the kind "'//trim(adjustl(dset_kind))// &
                                                '" is none of R8P, R4P, I8P, I4P, I2P, I1P')
@@ -542,6 +562,17 @@ contains
 
    is_writing = self%is_new
    endfunction is_writing
+
+   pure function level_of(self, nd, bytes) result(level)
+   !< Return the level of compression of a dataset: that of the file, or 0 for a small one, which compressed would be larger.
+   class(hdf5_file_object), intent(in) :: self           !< File handler.
+   integer(I8P),            intent(in) :: nd(:)          !< Its dimensions.
+   integer(I4P),            intent(in) :: bytes          !< Bytes of an element.
+   integer(I4P)                        :: level          !< The level.
+   integer(I8P), parameter             :: SMALL=1024_I8P !< Bytes of the smallest dataset that is compressed.
+
+   level = self%compression ; if (product(nd) * bytes < SMALL) level = 0_I4P
+   endfunction level_of
 
    subroutine save_once_text(self, dset_name, nd, dset, error)
    !< Save a dataset that the file has once, not one for each block: text. In a file written by all the processes they all call it,
@@ -617,14 +648,18 @@ contains
                                           ' elements, the array '//trim(str(n, .true.)))
    endsubroutine find_dims
 
-   subroutine save_dims(self, shape_, nd, failure)
-   !< Find the dimensions of a dataset to save: those of the open dataspace, or without one those of the array.
+   subroutine save_dims(self, shape_, bytes, nd, level, failure)
+   !< Find the dimensions of a dataset to save, those of the open dataspace or without one those of the array, and its level of
+   !< compression.
    class(hdf5_file_object),   intent(inout) :: self      !< File handler.
    integer(I8P),              intent(in)    :: shape_(:) !< Shape of the array.
+   integer(I4P),              intent(in)    :: bytes     !< Bytes of an element.
    integer(I8P), allocatable, intent(out)   :: nd(:)     !< Dimensions of the dataset.
+   integer(I4P),              intent(out)   :: level     !< Level of compression.
    type(hdf5_error),          intent(out)   :: failure   !< The error.
 
    nd = shape_
+   level = 0_I4P
    if (.not.associated(self%hdf5)) then
       call failure%set(HDF5_ERROR_STATE, 'the file is not open')
       return
@@ -636,6 +671,7 @@ contains
    elseif (size(nd) < 1 .or. size(nd) > 7) then
       call failure%set(HDF5_ERROR_SHAPE, 'a dataspace of '//trim(str(size(nd), .true.))//' dimensions')
    endif
+   level = self%level_of(nd, bytes)
    endsubroutine save_dims
 
    pure function is_same(a, b)

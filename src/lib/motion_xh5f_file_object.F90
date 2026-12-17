@@ -184,13 +184,15 @@ contains
    endif
    endsubroutine close_xdmf
 
-   subroutine open_file(self, filename_hdf5, filename_xdmf, act, comm, error, shared)
+   subroutine open_file(self, filename_hdf5, filename_xdmf, act, comm, error, shared, compression)
    !< Open XH5F file. With `error` and an XDMF file to write all the processes of the communicator call it, and all have the
    !< error of any of them: then no file is open.
    !<
    !< With `shared` the HDF5 file to write is one for all the processes of the communicator, not one for each: they all open it
    !< with the same name and close it, and declare all the blocks and the fields (`declare_blocks`, `declare_field`) before
    !< each saves its own. A file to read is opened by each process alone, `shared` or not.
+   !<
+   !< With `compression` the fields and the nodes in the HDF5 file are shuffled and deflated; the XDMF file is the same.
    !< @NOTE MPI init must be invoked before this routine.
    class(xh5f_file_object), intent(inout)         :: self          !< File handler.
    character(*),            intent(in)            :: filename_hdf5 !< File name of HDF5 file.
@@ -199,6 +201,7 @@ contains
    integer(I4P),            intent(in),  optional :: comm          !< MPI communicator, MPI_COMM_WORLD by default.
    type(motion_error),      intent(out), optional :: error         !< The error: without it a failure stops the program.
    logical,                 intent(in),  optional :: shared        !< One HDF5 file for all the processes, .false. by default.
+   integer(I4P),            intent(in),  optional :: compression   !< Level of compression, from 0, none, the default, to 9.
    character(:), allocatable                      :: act_          !< File action ['readonly, overwrite'...], local var.
    type(motion_error)                             :: inner         !< Error of a file.
    type(motion_error)                             :: ignored       !< Error of giving up.
@@ -214,7 +217,7 @@ contains
    self%header = xh5f_header_object()
    self%block_name = ''
    self%with_xdmf = present(filename_xdmf)
-   call self%hdf5%open_file(filename=filename_hdf5, act=act_, comm=comm, shared=shared, error=inner)
+   call self%hdf5%open_file(filename=filename_hdf5, act=act_, comm=comm, shared=shared, compression=compression, error=inner)
    call self%note(inner%code, trim(inner%message))
    if (.not.present(error)) then
       if (inner%failed()) call self%conclude ! it stops: no process waits for this one
