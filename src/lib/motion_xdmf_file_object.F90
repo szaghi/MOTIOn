@@ -194,7 +194,13 @@ contains
    integer(I4P)                                   :: io    !< IO status.
 
    if (.not.self%is_async .and. self%xml /= 0_I4P) then
-      if (.not.self%is_readonly) call self%put_end_tag(name='Xdmf')
+      if (.not.self%is_readonly) then
+         call self%put_end_tag(name='Xdmf')
+         ! a full disk shows here and not at the close: a close that fails is done again by nvfortran 26.9 at the end of the program,
+         ! which aborts (szaghi/HDFor#3, B3)
+         flush(unit=self%xml, iostat=io)
+         call self%note_io(io)
+      endif
       close(unit=self%xml, iostat=io)
       self%xml = 0_I4P
       call self%note_io(io)
@@ -277,7 +283,10 @@ contains
    class(xdmf_file_object), intent(inout) :: self !< File handler.
    integer(I4P)                           :: io   !< IO status.
 
-   if (.not.self%is_async .and. self%xml /= 0_I4P) close(unit=self%xml, iostat=io)
+   if (.not.self%is_async .and. self%xml /= 0_I4P) then
+      if (.not.self%is_readonly) flush(unit=self%xml, iostat=io) ! as in `close_file`
+      close(unit=self%xml, iostat=io)
+   endif
    self%xml = 0_I4P
    endsubroutine give_up
 
