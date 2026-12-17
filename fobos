@@ -14,7 +14,7 @@ FACE       = https://github.com/szaghi/FACE
 FoXy       = https://github.com/szaghi/FoXy
 # HDF5 files in Fortran: no HDF5 library. A tag, because its version decides the bytes of the files.
 # src/mpi is for the files written by all the processes, compiled with -DMOTION_SHARED_FILE
-HDFor      = https://github.com/szaghi/HDFor :: tag=v0.3.1 :: src=src/lib,src/mpi
+HDFor      = https://github.com/szaghi/HDFor :: tag=v0.4.0 :: src=src/lib,src/mpi
 PENF       = https://github.com/szaghi/PENF
 StringiFor = https://github.com/szaghi/StringiFor
 
