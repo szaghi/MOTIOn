@@ -74,7 +74,7 @@
 
    field_format_ = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF
    if (present(field_format)) field_format_ = trim(adjustl(field_format))
-   hdf5_field_name_ = trim(adjustl(xdmf_field_name))
+   hdf5_field_name_ = self%dataset_name_of(xdmf_field_name)
    if (present(hdf5_field_name)) hdf5_field_name_ = trim(adjustl(hdf5_field_name))
    select case(field_format_)
    case(XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF)
@@ -114,7 +114,7 @@
 
    field_format_ = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF
    if (present(field_format)) field_format_ = trim(adjustl(field_format))
-   hdf5_field_name_ = trim(adjustl(xdmf_field_name))
+   hdf5_field_name_ = self%dataset_name_of(xdmf_field_name)
    if (present(hdf5_field_name)) hdf5_field_name_ = trim(adjustl(hdf5_field_name))
    select case(field_format_)
    case(XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF)
@@ -155,7 +155,7 @@
 
    field_format_ = XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF
    if (present(field_format)) field_format_ = trim(adjustl(field_format))
-   hdf5_field_name_ = trim(adjustl(xdmf_field_name))
+   hdf5_field_name_ = self%dataset_name_of(xdmf_field_name)
    if (present(hdf5_field_name)) hdf5_field_name_ = trim(adjustl(hdf5_field_name))
    select case(field_format_)
    case(XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_HDF)

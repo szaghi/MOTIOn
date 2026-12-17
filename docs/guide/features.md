@@ -6,7 +6,14 @@ title: Features
 
 ## High-level API — XH5F
 
-`xh5f_file_object` is the primary user-facing type. It coordinates an HDF5 data file and an XDMF metadata file through a single, unified interface. MPI parallelization is handled transparently: each rank writes its own HDF5 file while the master rank assembles the final XDMF descriptor via `MPI_GATHERV`.
+`xh5f_file_object` is the primary user-facing type. It coordinates an HDF5 data file and an XDMF metadata file through a single, unified interface. MPI parallelization is handled transparently: each rank writes its own HDF5 file, or all of them [one file](usage.md#one-file-or-many), while the master rank assembles the final XDMF descriptor via `MPI_GATHERV`.
+
+### HDF5 files
+
+| `open_file` | HDF5 files | Who waits |
+|---|---|---|
+| default | one for each process | nobody, to open and to write; the XDMF file is gathered from all |
+| `shared=.true.` | one for all the processes | all, to open, declare and close; each writes its blocks on its own, by MPI-IO |
 
 ### Grid topologies
 

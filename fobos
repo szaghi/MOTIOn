@@ -12,8 +12,9 @@ deps_dir   = src/third_party
 BeFoR64    = https://github.com/szaghi/BeFoR64
 FACE       = https://github.com/szaghi/FACE
 FoXy       = https://github.com/szaghi/FoXy
-# HDF5 files in Fortran: no HDF5 library. A tag, because its version decides the bytes of the files
-HDFor      = https://github.com/szaghi/HDFor :: tag=v0.2.0 :: src=src/lib
+# HDF5 files in Fortran: no HDF5 library. A tag, because its version decides the bytes of the files.
+# src/mpi is for the files written by all the processes, compiled with -DMOTION_SHARED_FILE
+HDFor      = https://github.com/szaghi/HDFor :: tag=v0.2.0 :: src=src/lib,src/mpi
 PENF       = https://github.com/szaghi/PENF
 StringiFor = https://github.com/szaghi/StringiFor
 
@@ -39,6 +40,8 @@ $DEBUG_NVF     = -C -gopt -Mbounds -traceback
 # LFortran does not preprocess .F90 by itself (--cpp) and reallocates on assignment only with --realloc-lhs-arrays
 $CSTATIC_LF    = -c --cpp --realloc-lhs-arrays
 $OPTIMIZE      = -O2
+# the files written by all the processes (open_file with shared): HDFor's src/mpi uses mpi_f08, which LFortran's Open MPI has not
+$SHARED        = -DMOTION_SHARED_FILE
 $EXDIRS        = BeFoR64/src/tests/ BeFoR64/src/third_party/ BeFoR64/docs/
                  FACE/src/tests/ FACE/src/third_party/ FACE/docs/
                  FoXy/src/tests/ FoXy/src/third_party/ FoXy/docs/ FoXy/benchmarks/
@@ -125,28 +128,28 @@ template = template-base
 compiler = gnu
 cflags   = $CSHARED_GNU $OPTIMIZE
 lflags   = $LSHARED $OPTIMIZE
-preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P -w
+preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P $SHARED -w
 
 [template-static-gnu]
 template = template-base
 compiler = gnu
 cflags   = $CSTATIC_GNU $OPTIMIZE
 lflags   = $OPTIMIZE
-preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P -w
+preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P $SHARED -w
 
 [template-shared-gnu-debug]
 template = template-base
 compiler = gnu
 cflags   = $CSHARED_GNU $DEBUG_GNU
 lflags   = $LSHARED $DEBUG_GNU
-preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P -w
+preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P $SHARED -w
 
 [template-static-gnu-debug]
 template = template-base
 compiler = gnu
 cflags   = $CSTATIC_GNU $DEBUG_GNU
 lflags   = $DEBUG_GNU
-preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P -w
+preproc  = -D_ASCII_SUPPORTED -D_UCS4_SUPPORTED -DPENF_R16P $SHARED -w
 
 [template-static-lfortran]
 template = template-base
@@ -160,14 +163,14 @@ template = template-base
 compiler = nvfortran
 cflags   = $CSTATIC_NVF -fast
 lflags   = -fast
-preproc  = -w
+preproc  = $SHARED -w
 
 [template-static-nvf-debug]
 template = template-base
 compiler = nvfortran
 cflags   = $CSTATIC_NVF $DEBUG_NVF
 lflags   = $DEBUG_NVF
-preproc  = -w
+preproc  = $SHARED -w
 
 [installer]
 apt = pkg-config libopenmpi-dev openmpi-bin

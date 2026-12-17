@@ -44,7 +44,9 @@ mpirun -np 2 ./exe/motion_write_xdmf_file_test
 ```
 
 The runner launches test executables containing `mpi` in their name with MPI. The XDMF writer smoke
-test can also be launched directly with multiple ranks to exercise the metadata gather.
+test can also be launched directly with multiple ranks to exercise the metadata gather. `motion_shared_file_mpi_test` compares the file of
+all the processes with those of each (run it with `--np 7` too; `MOTION_TEST_LARGE=DIR` for a file above 4 GB, `MOTION_TEST_SMALL_DISK=DIR`
+for a full disk); built without the macro it only checks the refusal.
 
 ## CI
 
@@ -80,11 +82,11 @@ Abstract type `file_base_object` that handles MPI initialization and exposes `mp
 passes `error` (a process that aborts leaves nobody waiting). The type and the codes are in `motion_error_object.F90`.
 
 ### Layer 2 — Format-specific objects
-- **`motion_hdf5_file_object.F90`** — Type `hdf5_file_object` + `HDF5_PARAMETERS`. Low-level HDF5 file and dataset handling, over HDFor's `hdf5_file` (a pointer: copies of a handler share the file). A dataset takes the dimensions of the open dataspace, not of the array. Arrays that are not contiguous are copied before HDFor sees them: nvfortran 26.9 does not pack them.
+- **`motion_hdf5_file_object.F90`** — Type `hdf5_file_object` + `HDF5_PARAMETERS`. Low-level HDF5 file and dataset handling, over HDFor's `hdf5_file` (a pointer: copies of a handler share the file). A dataset takes the dimensions of the open dataspace, not of the array. Arrays that are not contiguous are copied before HDFor sees them: nvfortran 26.9 does not pack them. `open_file(shared=.true.)` makes one file for all the processes, over HDFor's `src/mpi` (`mpi_store`), compiled only with `-DMOTION_SHARED_FILE` (`$SHARED` in `fobos`): not by fpm, nor with LFortran (no `mpi_f08`), nor by projects that take MOTIOn's sources without it, which must keep building.
 - **`motion_xdmf_file_object.F90`** — Type `xdmf_file_object` + `XDMF_PARAMETERS`. XML/XDMF metadata generation via FoXy. Handles grid types, attribute centers, and data item formats.
 
 ### Layer 3 — High-level unified API (`motion_xh5f_file_object.F90`)
-Type `xh5f_file_object` + `XH5F_PARAMETERS`. Combines HDF5 and XDMF into a single interface. Supports block types: `cartesian`, `cartesian_uniform`, `curvilinear`. This is the primary user-facing API.
+Type `xh5f_file_object` + `XH5F_PARAMETERS`. Combines HDF5 and XDMF into a single interface. Supports block types: `cartesian`, `cartesian_uniform`, `curvilinear`. This is the primary user-facing API. `declare_blocks` gathers the table of the blocks of all the processes (`motion_xh5f_blocks_object.F90`, the columns of `/xh5f/blocks` of the v1 layout) and, with `declare_field`, declares the datasets of a shared file: both are collective, like every call that every process must make.
 
 ### Entry point (`motion.F90`)
 Thin wrapper that re-exports all public types and parameter constants from the four modules above.

@@ -82,6 +82,20 @@ fobis fetch            # fetch and build the dependencies
 fobis fetch --update   # update the fetched ones (git fetch and checkout again), then build
 ```
 
+### One file for all the processes
+
+An HDF5 file [written by all the processes](usage.md#one-file-or-many) needs the part of HDFor that uses MPI. Add its directory to HDFor's line, and the
+macro `MOTION_SHARED_FILE` to the modes of your project:
+
+```ini
+HDFor      = https://github.com/szaghi/HDFor :: tag=v0.2.0 :: src=src/lib,src/mpi
+...
+preproc    = -DMOTION_SHARED_FILE
+```
+
+It uses the module `mpi_f08` of your MPI, which must be compiled by your compiler; LFortran's has none yet. Without the macro nothing changes, and such a
+file is refused with an error. The fpm package is without it.
+
 ## As an fpm dependency
 
 ```toml

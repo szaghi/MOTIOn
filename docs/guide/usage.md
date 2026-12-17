@@ -143,6 +143,69 @@ call xh5f%open_block(block_type = XH5F_PARAMETERS%XH5F_BLOCK_CURVILINEAR, &
 
 ---
 
+## One file or many
+
+Without more, each process writes its own HDF5 file, and waits for nobody. With `shared=.true.` all the processes of the communicator write one file:
+easier to move, to archive and to restart from with another number of processes. The datasets are the same, with the same names, and the XDMF file names
+one HDF5 file in place of many.
+
+Every process must then know the datasets of the others before the first is written, so the blocks and the fields are declared:
+
+- `declare_blocks`, once after `open_file`: every process calls it with its own blocks, or with none;
+- `declare_field`, once for each field saved in the HDF5 file: every process calls it, for the same fields in the same order. It makes the dataset
+  `<block>-<field>` of every block of every process.
+
+Then each process opens and saves its own blocks, in any order, as in a file of its own:
+
+```fortran
+program one_file
+use motion
+use mpi
+use penf, only : I4P, I8P, R8P
+implicit none
+type(xh5f_file_object)  :: xh5f
+integer(I8P), parameter :: nijk(3) = [16_I8P, 16_I8P, 16_I8P]
+real(R8P)               :: pressure(16,16,16), velocity(3,16,16,16)
+integer(I4P)            :: myrank, ierr
+character(8)            :: name
+
+call MPI_INIT(ierr)
+call MPI_COMM_RANK(MPI_COMM_WORLD, myrank, ierr)
+write(name, '(A,I2.2)') 'block_', myrank
+pressure = real(myrank, R8P)
+velocity = 1._R8P
+
+call xh5f%open_file(filename_hdf5='sim.h5', filename_xdmf='sim.xdmf', act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE, shared=.true.)
+call xh5f%declare_blocks(block_name=[name], block_type=[XH5F_PARAMETERS%XH5F_BLOCK_CARTESIAN_UNIFORM], nijk=reshape(nijk, [3,1]))
+call xh5f%declare_field(field_name='pressure', field_kind='R8P')
+call xh5f%declare_field(field_name='velocity', field_kind='R8P', components=3_I8P)
+
+call xh5f%open_grid(grid_name='blocks', grid_type=XDMF_PARAMETERS%XDMF_GRID_TYPE_COLLECTION_ASYNC)
+call xh5f%open_block(block_type=XH5F_PARAMETERS%XH5F_BLOCK_CARTESIAN_UNIFORM, block_name=name, nijk=nijk, &
+                     emin=[16._R8P * myrank, 0._R8P, 0._R8P], dxyz=[1._R8P, 1._R8P, 1._R8P])
+call xh5f%save_block_field(xdmf_field_name='pressure', nd=nijk, field=pressure)
+call xh5f%save_block_field(xdmf_field_name='velocity', nd=[3_I8P, nijk], field=velocity)
+call xh5f%close_block
+call xh5f%close_grid(grid_type=XDMF_PARAMETERS%XDMF_GRID_TYPE_COLLECTION_ASYNC)
+call xh5f%close_file
+call MPI_FINALIZE(ierr)
+end program one_file
+```
+
+- **The name of the file is the same on every process**: a name with the rank in it, left from a file for each, is an error.
+- **`open_file`, `declare_blocks`, `declare_field` and `close_file` are called by every process**, also by one without blocks.
+- **The name of a dataset** is `<block>-<field>` if `save_block_field` gets no `hdf5_field_name`; one given must be that too.
+- **A field of the nodes** is declared with `field_center=XDMF_PARAMETERS%XDMF_ATTR_CENTER_NODE`, a number for each block with
+  `XDMF_ATTR_CENTER_GRID`. What goes in the XDMF file (`XDMF_DATAITEM_NUMBER_FORMAT_XML`) is not declared.
+- **A declared dataset that nobody saves** stays in the file, with zeros.
+- **An error of one process**, such as a dataset that is not declared or a full disk, is an error for all when the file is closed: the file is
+  not finished, and must not be used. So is a declaration that is not the same on all.
+- **The same program writes both**: in a file for each process the two declarations only fill `xh5f%blocks`, the table of the blocks of all the processes.
+- **To read it** each process opens the file by itself, as any other.
+
+It needs the part of HDFor that uses MPI, which the modes of MOTIOn's `fobos` compile; see
+[Installation](installation.md#one-file-for-all-the-processes) for your project. Without it `shared=.true.` is the error `MOTION_ERROR_UNSUPPORTED`.
+
 ## Low-level API — HDF5 + XDMF separately
 
 When you need full control over the XDMF structure, use `hdf5_file_object` and `xdmf_file_object` independently:
@@ -255,7 +318,7 @@ call hdf5%close_file
 ## Errors
 
 Without more, a failure stops the program: a message on the standard error names the process and the file, and all the processes end, so none waits for
-the one that failed. To go on, take the error: every procedure has an optional last argument `error`, of type `motion_error`.
+the one that failed. To go on, take the error: every procedure has an optional argument `error`, of type `motion_error`.
 
 ```fortran
 use motion
@@ -281,12 +344,13 @@ endif
 | `MOTION_ERROR_NOT_FOUND` | there is no dataset of that name |
 | `MOTION_ERROR_KIND`, `MOTION_ERROR_SHAPE` | the array is of another kind, or has another number of elements; it is left as it was |
 | `MOTION_ERROR_SIGNATURE`, `MOTION_ERROR_FORMAT`, `MOTION_ERROR_CHECKSUM`, `MOTION_ERROR_UNSUPPORTED` | the file is not HDF5, is damaged, or holds something that is not read |
+| `MOTION_ERROR_UNSUPPORTED` | one file for all the processes is asked to a MOTIOn compiled without it |
 | `MOTION_ERROR_TOO_LARGE` | the XDMF tags of all the processes exceed the 2 GB that MPI gathers |
 | `MOTION_ERROR_MEMORY`, `MOTION_ERROR_RANK` | memory cannot be allocated; a rank that HDF5 does not have |
 
 Who has the error:
 
-- **Opening to write and closing files with an XDMF**, with `error`: every process of the communicator, if any of them failed. They all
+- **Opening to write and closing files with an XDMF, or [one HDF5 file for all](#one-file-or-many)**, and `declare_blocks` and `declare_field`, with `error`: every process of the communicator, if any of them failed. They all
   have to call the procedure, and all with `error` or all without.
 - **Everything else**: the process where it happened. Blocks and fields are of each process, and the others may be writing more or fewer.
 - A full disk can show at the write or when the file is closed: check both.

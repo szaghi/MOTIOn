@@ -38,8 +38,8 @@ features:
       dark: /icons/parallel-dark.svg
       width: 44
       height: 44
-    title: One file per rank
-    details: Each MPI rank writes the blocks it owns to its own HDF5 file, without waiting for the others; MOTIOn starts MPI if your code has not.
+    title: One file per rank, or one for all
+    details: Each MPI rank writes the blocks it owns to its own HDF5 file, without waiting for the others, or all the ranks write one file; MOTIOn starts MPI if your code has not.
     link: /guide/features
     linkText: Features
   - icon:

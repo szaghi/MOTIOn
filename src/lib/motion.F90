@@ -6,6 +6,7 @@ use motion_error_object
 use motion_file_abst_object
 use motion_hdf5_file_object
 use motion_xdmf_file_object
+use motion_xh5f_blocks_object
 use motion_xh5f_file_object
 
 implicit none
@@ -18,4 +19,5 @@ public :: MOTION_ERROR_SHAPE, MOTION_ERROR_SIGNATURE, MOTION_ERROR_STATE, MOTION
 public :: hdf5_file_object, HDF5_PARAMETERS
 public :: xdmf_file_object, XDMF_PARAMETERS
 public :: xh5f_file_object, XH5F_PARAMETERS
+public :: xh5f_blocks_object, XH5F_KIND_UNIFORM, XH5F_KIND_RECTILINEAR, XH5F_KIND_CURVILINEAR
 endmodule motion

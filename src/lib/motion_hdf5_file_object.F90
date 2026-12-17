@@ -3,10 +3,18 @@ module motion_hdf5_file_object
 !< MOTIOn, HDF5 file object class.
 !<
 !< The HDF5 files are read and written by HDFor, in Fortran: there is no HDF5 library below.
+!<
+!< One file written by all the processes (`shared`) needs HDFor's `src/mpi/`, compiled only with the macro `MOTION_SHARED_FILE`:
+!< without it asking for such a file is an error.
 
-use hdfor, only : hdf5_error, hdf5_file, HDF5_ERROR_ARGUMENT, HDF5_ERROR_EXISTS, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE
+use hdfor, only : hdf5_error, hdf5_file, HDF5_ERROR_ARGUMENT, HDF5_ERROR_EXISTS, HDF5_ERROR_SHAPE, HDF5_ERROR_STATE, &
+                  HDF5_ERROR_UNSUPPORTED
+#ifdef MOTION_SHARED_FILE
+use hdfor_mpi, only : mpi_store
+#endif
 use motion_error_object
 use motion_file_abst_object
+use mpi
 use penf
 use stringifor
 
@@ -25,6 +33,7 @@ type, extends(file_base_object) :: hdf5_file_object
    !< HDF5 file object class.
    type(hdf5_file), pointer, private  :: hdf5=>null() !< The file: copies of a handler share it, until one closes it.
    integer(I8P), allocatable, private :: nd(:)        !< Dimensions of the open dataspace.
+   logical                            :: is_shared=.false. !< All the processes of the communicator write this one file.
    contains
       ! public methods
       procedure, pass(self) :: h5f_initialize !< Initialize HDF5 fortran interface.
@@ -32,9 +41,11 @@ type, extends(file_base_object) :: hdf5_file_object
       ! file methods
       procedure, pass(self) :: close_file !< Close HDF5 file.
       procedure, pass(self) :: open_file  !< Open HDF5 file.
+      procedure, pass(self) :: spoil      !< Give up a file written by all the processes, after an error of one.
       ! data methods
       procedure, pass(self) :: close_dspace !< Close HDF5 dataspace.
       procedure, pass(self) :: open_dspace  !< Open HDF5 dataspace.
+      procedure, pass(self) :: declare_dataset !< Declare a dataset of a file written by all the processes.
       ! inquire dataset
       procedure, pass(self) :: does_dataset_exist !< Return true if dataset exist in file.
       procedure, pass(self) :: get_dataset_dims   !< Get dataset dimensions.
@@ -274,11 +285,15 @@ contains
 
    ! files methods
    subroutine close_file(self, error)
-   !< Close HDF5 file. What was written is an HDF5 file from here on.
+   !< Close HDF5 file. What was written is an HDF5 file from here on. A file written by all the processes is closed by all of
+   !< them: with `error` they all have the error of any of them.
    class(hdf5_file_object), intent(inout)         :: self    !< File handler.
    type(motion_error),      intent(out), optional :: error   !< The error: without it a failure stops the program.
    type(hdf5_error)                               :: failure !< The error, local var.
+   logical                                        :: is_shared !< A file written by all the processes is open.
 
+   is_shared = self%is_shared .and. associated(self%hdf5)
+   self%is_shared = .false.
    if (associated(self%hdf5)) then
       call self%hdf5%close(failure)
       deallocate(self%hdf5)
@@ -286,16 +301,78 @@ contains
       call failure%set(HDF5_ERROR_STATE, 'the file is not open')
    endif
    nullify(self%hdf5)
-   call self%report(failure, error)
+   call self%note(failure%code, self%filename%chars()//': '//trim(failure%message))
+   if (is_shared .and. present(error)) call self%agree ! the first process writes the metadata after HDFor agrees: its error too
+   call self%conclude(error)
    endsubroutine close_file
 
-   subroutine open_file(self, filename, act, comm, error)
+   subroutine spoil(self)
+   !< Give up a file written by all the processes, after an error that HDFor has not seen: something declared will not be saved, or
+   !< not well, so every process has an error when the file is closed, and no superblock is written. Nothing for other files.
+   class(hdf5_file_object), intent(inout) :: self    !< File handler.
+#ifdef MOTION_SHARED_FILE
+   type(hdf5_error)                       :: ignored !< The error of the declaration below.
+
+   if (self%is_shared .and. associated(self%hdf5)) &
+      call self%hdf5%declare('spoiled', 0._R8P, [1_I8P], ignored, owner=-1_I4P) ! an owner that is not there marks the file broken
+#endif
+   endsubroutine spoil
+
+   subroutine create_shared(self, act, is_error_taken, failure)
+   !< Create the file that all the processes of the communicator write: they all call it, and all have the error of any of them.
+   class(hdf5_file_object), intent(inout) :: self           !< File handler.
+   character(*),            intent(in)    :: act            !< File action.
+   logical,                 intent(in)    :: is_error_taken !< The caller takes the error.
+   type(hdf5_error),        intent(inout) :: failure        !< The error.
+#ifdef MOTION_SHARED_FILE
+   character(:), allocatable              :: mine           !< Name of the file for this process.
+   character(:), allocatable              :: first          !< Name of the file for the first process.
+   integer(I4P)                           :: n              !< Its length.
+   logical                                :: is_there       !< A new file exists already.
+   integer(I4P)                           :: mpi_error_     !< MPI status.
+
+   mine = self%filename%chars()
+   n = len(mine)
+   call MPI_BCAST(n, 1_I4P, MPI_INTEGER, 0_I4P, self%comm, mpi_error_)
+   allocate(character(len=n) :: first)
+   is_there = .false.
+   if (self%myrank == 0_I4P) then
+      first = mine
+      if (act == FILE_PARAMETERS%FILE_ACTION_NEWFILE) inquire(file=mine, exist=is_there)
+   endif
+   call MPI_BCAST(first, n, MPI_CHARACTER, 0_I4P, self%comm, mpi_error_)
+   call MPI_BCAST(is_there, 1_I4P, MPI_LOGICAL, 0_I4P, self%comm, mpi_error_)
+   if (act /= FILE_PARAMETERS%FILE_ACTION_NEWFILE .and. act /= FILE_PARAMETERS%FILE_ACTION_OVERWRITE) then
+      call self%note(HDF5_ERROR_ARGUMENT, 'file action "'//act//'" is unknown')
+   elseif (mine /= first) then
+      call self%note(HDF5_ERROR_ARGUMENT, mine//': a file written by all the processes has one name, the first process has '//first)
+   elseif (is_there) then
+      call self%note(HDF5_ERROR_EXISTS, mine//': the file exists')
+   endif
+   ! creating the file is collective: no process goes there if one has an error
+   if (is_error_taken) then
+      call self%agree
+   elseif (self%pending_code() /= MOTION_OK) then
+      call self%conclude
+   endif
+   if (self%pending_code() == MOTION_OK) call self%hdf5%create(mine, failure, store=mpi_store(self%comm))
+#else
+   call failure%set(HDF5_ERROR_UNSUPPORTED, 'MOTIOn is compiled without the files written by all the processes: it needs '// &
+                                            'HDFor''s src/mpi and the macro MOTION_SHARED_FILE')
+#endif
+   endsubroutine create_shared
+
+   subroutine open_file(self, filename, act, comm, error, shared)
    !< Open HDF5 file.
+   !<
+   !< With `shared` a file to write is one for all the processes of the communicator, which all open and close it; each dataset
+   !< is declared by all of them, with `declare_dataset`, and saved by its owner. A file to read is opened by each process alone.
    class(hdf5_file_object), intent(inout)        :: self     !< File handler.
    character(*),            intent(in)           :: filename !< File name.
    character(*),            intent(in), optional :: act      !< File action ['readonly, overwrite'...].
    integer(I4P),            intent(in), optional :: comm     !< MPI communicator, MPI_COMM_WORLD by default.
    type(motion_error),      intent(out), optional :: error   !< The error: without it a failure stops the program.
+   logical,                 intent(in), optional :: shared   !< One file for all the processes, .false. by default.
    character(:), allocatable                     :: act_     !< File action, local var.
    type(hdf5_error)                              :: failure  !< The error.
    logical                                       :: is_there !< The file exists.
@@ -308,27 +385,32 @@ contains
    endselect
    call self%file_base_object%initialize(comm=comm)
    self%filename = trim(adjustl(filename))
+   self%is_shared = .false. ; if (present(shared)) self%is_shared = shared .and. act_ /= FILE_PARAMETERS%FILE_ACTION_READONLY
    allocate(self%hdf5)
    ! open file
-   select case(act_)
-   case(FILE_PARAMETERS%FILE_ACTION_READONLY)
-      ! open file in readonly, exit fail if it does not exist
-      call self%hdf5%open(self%filename%chars(), failure)
-   case(FILE_PARAMETERS%FILE_ACTION_OVERWRITE)
-      ! create new file, overwrite if already exist
-      call self%hdf5%create(self%filename%chars(), failure)
-   case(FILE_PARAMETERS%FILE_ACTION_NEWFILE)
-      ! create new file, exit fail if already exist
-      inquire(file=self%filename%chars(), exist=is_there)
-      if (is_there) then
-         call failure%set(HDF5_ERROR_EXISTS, 'the file exists')
-      else
+   if (self%is_shared) then
+      call create_shared(self, act_, present(error), failure)
+   else
+      select case(act_)
+      case(FILE_PARAMETERS%FILE_ACTION_READONLY)
+         ! open file in readonly, exit fail if it does not exist
+         call self%hdf5%open(self%filename%chars(), failure)
+      case(FILE_PARAMETERS%FILE_ACTION_OVERWRITE)
+         ! create new file, overwrite if already exist
          call self%hdf5%create(self%filename%chars(), failure)
-      endif
-   case default
-      call failure%set(HDF5_ERROR_ARGUMENT, 'file action "'//act_//'" is unknown')
-   endselect
-   if (failure%failed()) then
+      case(FILE_PARAMETERS%FILE_ACTION_NEWFILE)
+         ! create new file, exit fail if already exist
+         inquire(file=self%filename%chars(), exist=is_there)
+         if (is_there) then
+            call failure%set(HDF5_ERROR_EXISTS, 'the file exists')
+         else
+            call self%hdf5%create(self%filename%chars(), failure)
+         endif
+      case default
+         call failure%set(HDF5_ERROR_ARGUMENT, 'file action "'//act_//'" is unknown')
+      endselect
+   endif
+   if (failure%failed() .or. self%pending_code() /= MOTION_OK) then
       deallocate(self%hdf5)
       nullify(self%hdf5)
    endif
@@ -356,6 +438,45 @@ contains
       if (present(nd)) self%nd = nd
    endselect
    endsubroutine open_dspace
+
+   subroutine declare_dataset(self, dset_name, dset_kind, nd, owner, error)
+   !< Declare a dataset of a file written by all the processes, one of which, the owner, saves it later.
+   !<
+   !< Every process declares every dataset, in the same order and with the same arguments: so each knows where its own go. If they
+   !< do not, all of them have the error when the file is closed. An error of one process does not reach the others before.
+   class(hdf5_file_object), intent(inout)         :: self      !< File handler.
+   character(*),            intent(in)            :: dset_name !< Dataset name.
+   character(*),            intent(in)            :: dset_kind !< Kind of its elements: R8P, R4P, I8P, I4P, I2P, I1P.
+   integer(I8P),            intent(in)            :: nd(:)     !< Its dimensions.
+   integer(I4P),            intent(in)            :: owner     !< The process that saves it, its rank in the communicator.
+   type(motion_error),      intent(out), optional :: error     !< The error: without it a failure stops the program.
+   type(hdf5_error)                               :: failure   !< The error, local var.
+
+   if (.not.associated(self%hdf5) .or. .not.self%is_shared) then
+      call failure%set(HDF5_ERROR_STATE, 'a dataset is declared in an open file that all the processes write')
+   else
+#ifdef MOTION_SHARED_FILE
+      select case(trim(adjustl(dset_kind)))
+      case('R8P')
+         call self%hdf5%declare(trim(adjustl(dset_name)), 0._R8P, nd, failure, owner=owner)
+      case('R4P')
+         call self%hdf5%declare(trim(adjustl(dset_name)), 0._R4P, nd, failure, owner=owner)
+      case('I8P')
+         call self%hdf5%declare(trim(adjustl(dset_name)), 0_I8P, nd, failure, owner=owner)
+      case('I4P')
+         call self%hdf5%declare(trim(adjustl(dset_name)), 0_I4P, nd, failure, owner=owner)
+      case('I2P')
+         call self%hdf5%declare(trim(adjustl(dset_name)), 0_I2P, nd, failure, owner=owner)
+      case('I1P')
+         call self%hdf5%declare(trim(adjustl(dset_name)), 0_I1P, nd, failure, owner=owner)
+      case default
+         call failure%set(HDF5_ERROR_ARGUMENT, trim(adjustl(dset_name))//': the kind "'//trim(adjustl(dset_kind))// &
+                                               '" is none of R8P, R4P, I8P, I4P, I2P, I1P')
+      endselect
+#endif
+   endif
+   call self%report(failure, error)
+   endsubroutine declare_dataset
 
    ! inquire dataset
    function does_dataset_exist(self, dset_name, error) result(does_exist)
@@ -425,10 +546,10 @@ contains
 
    subroutine save_dims(self, shape_, nd, failure)
    !< Find the dimensions of a dataset to save: those of the open dataspace, or without one those of the array.
-   class(hdf5_file_object),   intent(in)  :: self      !< File handler.
-   integer(I8P),              intent(in)  :: shape_(:) !< Shape of the array.
-   integer(I8P), allocatable, intent(out) :: nd(:)     !< Dimensions of the dataset.
-   type(hdf5_error),          intent(out) :: failure   !< The error.
+   class(hdf5_file_object),   intent(inout) :: self      !< File handler.
+   integer(I8P),              intent(in)    :: shape_(:) !< Shape of the array.
+   integer(I8P), allocatable, intent(out)   :: nd(:)     !< Dimensions of the dataset.
+   type(hdf5_error),          intent(out)   :: failure   !< The error.
 
    nd = shape_
    if (.not.associated(self%hdf5)) then
@@ -442,6 +563,7 @@ contains
    elseif (size(nd) < 1 .or. size(nd) > 7) then
       call failure%set(HDF5_ERROR_SHAPE, 'a dataspace of '//trim(str(size(nd), .true.))//' dimensions')
    endif
+   if (failure%failed()) call self%spoil ! HDFor will not see this dataset
    endsubroutine save_dims
 
    pure function is_same(a, b)

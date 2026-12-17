@@ -50,6 +50,34 @@ call xh5f%open_file(filename_hdf5='out.h5', filename_xdmf='out.xdmf', &
 call xh5f%close_file
 ```
 
+With `shared=.true.` the HDF5 file to write is [one for all the processes](usage.md#one-file-or-many), which all open and close it.
+
+### `declare_blocks`, `declare_field`
+
+Called by every process after `open_file`, before the first block. In a file written by all the processes they declare its datasets; in a file for
+each they only fill the table.
+
+```fortran
+call xh5f%declare_blocks(block_name=names, block_type=types, nijk=nijk, &  ! of this process: [nb], [nb], [3,nb]; nb may be 0
+                         emin=emin, dxyz=dxyz, level=level, ghosts=ghosts)  ! optional: [3,nb], [3,nb], [nb], [2,3,nb]
+call xh5f%declare_field(field_name='pressure', field_kind='R8P')                         ! nijk
+call xh5f%declare_field(field_name='velocity', field_kind='R8P', components=3_I8P)       ! 3, nijk
+call xh5f%declare_field(field_name='phi', field_kind='R4P', field_center=XDMF_PARAMETERS%XDMF_ATTR_CENTER_NODE) ! nijk + 1
+```
+
+`field_kind` is `R8P`, `R4P`, `I8P`, `I4P`, `I2P` or `I1P`. `xh5f%blocks`, of type `xh5f_blocks_object`, has then a row for each block of every process,
+the same on all:
+
+| Member | Content |
+|--------|---------|
+| `n` | number of blocks |
+| `name(n)`, `owner(n)` | name (a `string`), and rank of the process that has it |
+| `kind(n)` | `XH5F_KIND_UNIFORM`, `XH5F_KIND_RECTILINEAR` or `XH5F_KIND_CURVILINEAR` |
+| `level(n)` | AMR level, -1 if not given |
+| `cells(3,n)` | `nijk` |
+| `ghosts(2,3,n)` | ghost layers at the low and high side of x, y, z, -1 if not given |
+| `origin(3,n)`, `spacing(3,n)` | `emin` and `dxyz`, NaN if not given |
+
 ### Grid / block lifecycle
 
 ```fortran
@@ -112,7 +140,7 @@ name or a failed read is an [error](usage.md#errors): take it with `error=`, or 
 ## `motion_error`
 
 The outcome of an operation: `code`, one of the `MOTION_ERROR_*` constants or `MOTION_OK`; `message`; `failed()`. Every procedure of the
-file objects takes one as its optional last argument, `error`; the communicator is the argument `comm` of `open_file`. See
+file objects takes one as its optional argument `error`; the communicator is the argument `comm` of `open_file`. See
 [Errors](usage.md#errors) and [Communicators](usage.md#communicators).
 
 ---
@@ -148,6 +176,9 @@ call hdf5%load_dataset(dset_name='pressure', nd=nijk, dset=pressure)
 
 ! Scalar (0D)
 call hdf5%save_dataset(dset_name='time', dset=t)
+
+! In a file written by all the processes (open_file with shared=.true.): every process declares every dataset, then the owner saves it
+call hdf5%declare_dataset(dset_name='block_7', dset_kind='R8P', nd=nijk, owner=3_I4P)
 call hdf5%load_dataset(dset_name='time', dset=t)
 ```
 

@@ -6,6 +6,7 @@ use motion_error_object
 use motion_file_abst_object
 use motion_hdf5_file_object
 use motion_xdmf_file_object
+use motion_xh5f_blocks_object
 use penf
 use stringifor
 
@@ -27,6 +28,8 @@ type, extends(file_base_object) :: xh5f_file_object
    type(hdf5_file_object) :: hdf5             !< HDF5 file handler.
    type(xdmf_file_object) :: xdmf             !< XDMF file handler.
    logical                :: with_xdmf=.true. !< Sentinel to exclude XDMF file.
+   type(xh5f_blocks_object) :: blocks         !< The blocks of all the processes, filled by `declare_blocks`.
+   type(string), private    :: block_name     !< Name of the open block.
    contains
       ! file methods
       procedure, pass(self) :: close_file !< Close XH5F file.
@@ -34,6 +37,8 @@ type, extends(file_base_object) :: xh5f_file_object
       ! data methods
       procedure, pass(self) :: close_block                !< Close block.
       procedure, pass(self) :: close_grid                 !< Close grid.
+      procedure, pass(self) :: declare_blocks             !< Declare the blocks of all the processes.
+      procedure, pass(self) :: declare_field              !< Declare a field of all the blocks.
       procedure, pass(self) :: open_grid                  !< Open grid.
       procedure, pass(self) :: open_block                 !< Open block.
       procedure, pass(self) :: save_block_field_xdmf_tags !< Save field in block, only XDMF tags.
@@ -77,6 +82,7 @@ type, extends(file_base_object) :: xh5f_file_object
                                save_block_field_I1P_4D    !< Save field in block.
       ! private methods
       procedure, pass(self), private :: close_xdmf !< Close the XDMF file.
+      procedure, pass(self), private :: dataset_name_of !< Return the name of the dataset of a field, if the caller gives none.
       procedure, pass(self), private :: load_block_field_R8P_0D !< Load field in block, kind R8P, rank 0D.
       procedure, pass(self), private :: load_block_field_R8P_3D !< Load field in block, kind R8P, rank 3D.
       procedure, pass(self), private :: load_block_field_R8P_4D !< Load field in block, kind R8P, rank 4D.
@@ -138,8 +144,8 @@ contains
 
    ! files methods
    subroutine close_file(self, error)
-   !< Close XH5F file. With `error` and an XDMF file all the processes of the communicator call it, and all have the error of any
-   !< of them.
+   !< Close XH5F file. With `error` and an XDMF file, or with a file written by all of them, all the processes of the communicator
+   !< call it, and all have the error of any of them.
    class(xh5f_file_object), intent(inout)         :: self  !< File handler.
    type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
    type(motion_error)                             :: inner !< Error of a file.
@@ -169,9 +175,13 @@ contains
    endif
    endsubroutine close_xdmf
 
-   subroutine open_file(self, filename_hdf5, filename_xdmf, act, comm, error)
+   subroutine open_file(self, filename_hdf5, filename_xdmf, act, comm, error, shared)
    !< Open XH5F file. With `error` and an XDMF file to write all the processes of the communicator call it, and all have the
    !< error of any of them: then no file is open.
+   !<
+   !< With `shared` the HDF5 file to write is one for all the processes of the communicator, not one for each: they all open it
+   !< with the same name and close it, and declare all the blocks and the fields (`declare_blocks`, `declare_field`) before
+   !< each saves its own. A file to read is opened by each process alone, `shared` or not.
    !< @NOTE MPI init must be invoked before this routine.
    class(xh5f_file_object), intent(inout)         :: self          !< File handler.
    character(*),            intent(in)            :: filename_hdf5 !< File name of HDF5 file.
@@ -179,6 +189,7 @@ contains
    character(*),            intent(in),  optional :: act           !< File action ['readonly, overwrite'...].
    integer(I4P),            intent(in),  optional :: comm          !< MPI communicator, MPI_COMM_WORLD by default.
    type(motion_error),      intent(out), optional :: error         !< The error: without it a failure stops the program.
+   logical,                 intent(in),  optional :: shared        !< One HDF5 file for all the processes, .false. by default.
    character(:), allocatable                      :: act_          !< File action ['readonly, overwrite'...], local var.
    type(motion_error)                             :: inner         !< Error of a file.
    type(motion_error)                             :: ignored       !< Error of giving up.
@@ -190,8 +201,10 @@ contains
       self = xh5f_file_object()
    endselect
    call self%file_base_object%initialize(comm=comm)
+   self%blocks = xh5f_blocks_object()
+   self%block_name = ''
    self%with_xdmf = present(filename_xdmf)
-   call self%hdf5%open_file(filename=filename_hdf5, act=act_, comm=comm, error=inner)
+   call self%hdf5%open_file(filename=filename_hdf5, act=act_, comm=comm, shared=shared, error=inner)
    call self%note(inner%code, trim(inner%message))
    if (.not.present(error)) then
       if (inner%failed()) call self%conclude ! it stops: no process waits for this one
@@ -222,6 +235,7 @@ contains
       call self%xdmf%close_grid_tag(error=inner)
       call self%note(inner%code, trim(inner%message))
    endif
+   self%block_name = ''
    call self%conclude(error)
    endsubroutine close_block
 
@@ -238,6 +252,146 @@ contains
    endif
    call self%conclude(error)
    endsubroutine close_grid
+
+   subroutine declare_blocks(self, block_name, block_type, nijk, emin, dxyz, level, ghosts, error)
+   !< Declare the blocks of all the processes: they all call it once, after opening the file, each with its own blocks, or none.
+   !<
+   !< `self%blocks` is then the table of all of them, the same on every process. In a file written by all the processes their
+   !< nodes, or origin and spacing, are declared too: each process saves its own with `open_block`.
+   class(xh5f_file_object), intent(inout)         :: self          !< File handler.
+   character(*),            intent(in)            :: block_name(:) !< Names of the blocks of this process [nb].
+   character(*),            intent(in)            :: block_type(:) !< Their types [nb].
+   integer(I8P),            intent(in)            :: nijk(:,:)     !< Their cells number [3,nb].
+   real(R8P),               intent(in),  optional :: emin(:,:)     !< Their minimum extents, if uniform [3,nb].
+   real(R8P),               intent(in),  optional :: dxyz(:,:)     !< Their space steps, if uniform [3,nb].
+   integer(I4P),            intent(in),  optional :: level(:)      !< Their AMR level [nb].
+   integer(I4P),            intent(in),  optional :: ghosts(:,:,:) !< Their ghost layers, low and high side of x, y, z [2,3,nb].
+   type(motion_error),      intent(out), optional :: error         !< The error, of any process; without it a failure stops.
+   type(motion_error)                             :: inner         !< Error of the HDF5 file.
+   integer(I4P), allocatable                      :: kind_(:)      !< Kinds of the blocks.
+   integer(I8P)                                   :: nodes(3)      !< Nodes of a block along x, y, z.
+   integer(I4P)                                   :: owner         !< The process that has it.
+   character(:), allocatable                      :: name          !< Name of a block.
+   integer(I4P)                                   :: code          !< Error of the table.
+   integer(I4P)                                   :: nb            !< Blocks of this process.
+   integer(I4P)                                   :: b             !< Counter.
+   logical                                        :: is_whole      !< The arrays have an element for each block.
+
+   nb = size(block_name, kind=I4P)
+   is_whole = size(block_type) == nb .and. size(nijk, dim=1) == 3 .and. size(nijk, dim=2) == nb
+   if (present(emin)) is_whole = is_whole .and. size(emin, dim=1) == 3 .and. size(emin, dim=2) == nb
+   if (present(dxyz)) is_whole = is_whole .and. size(dxyz, dim=1) == 3 .and. size(dxyz, dim=2) == nb
+   if (present(level)) is_whole = is_whole .and. size(level) == nb
+   if (present(ghosts)) is_whole = is_whole .and. size(ghosts, dim=1) == 2 .and. size(ghosts, dim=2) == 3 .and. &
+                                   size(ghosts, dim=3) == nb
+   allocate(kind_(nb))
+   if (allocated(self%blocks%name)) then
+      call self%note(MOTION_ERROR_STATE, 'the blocks of a file are declared once')
+   elseif (.not.is_whole) then
+      call self%note(MOTION_ERROR_ARGUMENT, 'declaring '//trim(str(nb, .true.))//' blocks needs arrays with an element for each')
+   else
+      do b=1, nb
+         select case(trim(adjustl(block_type(b))))
+         case(XH5F_PARAMETERS%XH5F_BLOCK_CARTESIAN_UNIFORM)
+            kind_(b) = XH5F_KIND_UNIFORM
+         case(XH5F_PARAMETERS%XH5F_BLOCK_CARTESIAN)
+            kind_(b) = XH5F_KIND_RECTILINEAR
+         case(XH5F_PARAMETERS%XH5F_BLOCK_CURVILINEAR)
+            kind_(b) = XH5F_KIND_CURVILINEAR
+         case default
+            call self%note(MOTION_ERROR_ARGUMENT, 'block of type "'//trim(adjustl(block_type(b)))//'" is unknown')
+         endselect
+         if (block_name(b) == '') call self%note(MOTION_ERROR_ARGUMENT, 'a block to declare needs a name')
+         if (any(nijk(:,b) < 1_I8P)) call self%note(MOTION_ERROR_ARGUMENT, 'block '//trim(adjustl(block_name(b)))//' has no cells')
+      enddo
+   endif
+   if (present(error)) call self%agree
+   if (self%pending_code() /= MOTION_OK) then
+      call self%conclude(error)
+      return
+   endif
+   call self%blocks%gather(comm=self%comm, name=block_name, kind=kind_, cells=nijk, level=level, ghosts=ghosts, &
+                           origin=emin, spacing=dxyz, code=code)
+   if (code /= MOTION_OK) call self%note(code, 'the table of the blocks is more than MPI can gather')
+   if (code == MOTION_OK .and. self%hdf5%is_shared) then
+      do b=1, self%blocks%n
+         name = self%blocks%name(b)%chars()
+         owner = self%blocks%owner(b)
+         nodes = self%blocks%cells(:,b) + 1_I8P
+         select case(self%blocks%kind(b))
+         case(XH5F_KIND_UNIFORM)
+            call declare(name//'-origin', [3_I8P], owner)
+            call declare(name//'-dxdydz', [3_I8P], owner)
+         case(XH5F_KIND_RECTILINEAR)
+            call declare(name//'-x', nodes(1:1), owner)
+            call declare(name//'-y', nodes(2:2), owner)
+            call declare(name//'-z', nodes(3:3), owner)
+         case(XH5F_KIND_CURVILINEAR)
+            call declare(name//'-nodes', [3_I8P, nodes(1), nodes(2), nodes(3)], owner)
+         endselect
+         if (self%pending_code() /= MOTION_OK) exit
+      enddo
+   endif
+   if (present(error)) call self%agree
+   call self%conclude(error)
+   contains
+      subroutine declare(dset_name, nd, owner)
+      !< Declare a dataset of the geometry.
+      character(*), intent(in) :: dset_name !< Name of the dataset.
+      integer(I8P), intent(in) :: nd(:)     !< Its dimensions.
+      integer(I4P), intent(in) :: owner     !< The process that saves it.
+
+      call self%hdf5%declare_dataset(dset_name=dset_name, dset_kind='R8P', nd=nd, owner=owner, error=inner)
+      call self%note(inner%code, trim(inner%message))
+      endsubroutine declare
+   endsubroutine declare_blocks
+
+   subroutine declare_field(self, field_name, field_kind, components, field_center, error)
+   !< Declare a field of all the blocks of all the processes: they all call it, for the same fields in the same order, after
+   !< `declare_blocks`.
+   !<
+   !< In a file written by all the processes the dataset `<block>-<field>` of every block is declared, with the dimensions
+   !< `nijk`, or `components, nijk` if they are given. Otherwise nothing is done: the dataset is made when it is saved.
+   class(xh5f_file_object), intent(inout)         :: self          !< File handler.
+   character(*),            intent(in)            :: field_name    !< Name of the field.
+   character(*),            intent(in)            :: field_kind    !< Kind of its elements: R8P, R4P, I8P, I4P, I2P, I1P.
+   integer(I8P),            intent(in),  optional :: components    !< Components, for a field saved as a 4D array.
+   character(*),            intent(in),  optional :: field_center  !< Field center: Cell (default), Node, or Grid for a number.
+   type(motion_error),      intent(out), optional :: error         !< The error, of any process; without it a failure stops.
+   type(motion_error)                             :: inner         !< Error of the HDF5 file.
+   character(:), allocatable                      :: field_center_ !< Field center, local var.
+   integer(I8P), allocatable                      :: nd(:)         !< Dimensions of the dataset.
+   integer(I4P)                                   :: b             !< Counter.
+
+   field_center_ = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL ; if (present(field_center)) field_center_ = trim(adjustl(field_center))
+   if (.not.allocated(self%blocks%name)) then
+      call self%note(MOTION_ERROR_STATE, 'the blocks are declared before the field '//trim(adjustl(field_name)))
+   elseif (field_name == '') then
+      call self%note(MOTION_ERROR_ARGUMENT, 'a field to declare needs a name')
+   elseif (field_center_ /= XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL .and. field_center_ /= XDMF_PARAMETERS%XDMF_ATTR_CENTER_NODE &
+           .and. field_center_ /= XDMF_PARAMETERS%XDMF_ATTR_CENTER_GRID) then
+      call self%note(MOTION_ERROR_ARGUMENT, 'the field '//trim(adjustl(field_name))//' is declared with the center "'// &
+                                            field_center_//'", not Cell, Node or Grid')
+   elseif (present(components) .and. field_center_ == XDMF_PARAMETERS%XDMF_ATTR_CENTER_GRID) then
+      call self%note(MOTION_ERROR_ARGUMENT, 'the field '//trim(adjustl(field_name))//' is one number: it has no components')
+   elseif (self%hdf5%is_shared) then
+      do b=1, self%blocks%n
+         if (field_center_ == XDMF_PARAMETERS%XDMF_ATTR_CENTER_GRID) then
+            nd = [1_I8P]
+         else
+            nd = self%blocks%cells(:,b)
+            if (field_center_ == XDMF_PARAMETERS%XDMF_ATTR_CENTER_NODE) nd = nd + 1_I8P
+            if (present(components)) nd = [components, nd]
+         endif
+         call self%hdf5%declare_dataset(dset_name=self%blocks%name(b)%chars()//'-'//trim(adjustl(field_name)), &
+                                        dset_kind=field_kind, nd=nd, owner=self%blocks%owner(b), error=inner)
+         call self%note(inner%code, trim(inner%message))
+         if (inner%failed()) exit
+      enddo
+   endif
+   if (present(error)) call self%agree
+   call self%conclude(error)
+   endsubroutine declare_field
 
    subroutine open_grid(self, grid_name, grid_type, grid_collection_type, grid_section, error)
    !< Open grid.
@@ -274,11 +428,13 @@ contains
    type(string)                                  :: block_name_    !< Block name, local var.
 
    block_name_ = block_name_%tempname(prefix='block-') ; if (present(block_name)) block_name_ = trim(adjustl(block_name))
+   self%block_name = block_name_
    select case(trim(adjustl(block_type)))
    case(XH5F_PARAMETERS%XH5F_BLOCK_CARTESIAN)
       if ((.not.present(nijk)).or.(.not.present(x)).or.(.not.present(y)).or.(.not.present(z))) then
          call self%note(MOTION_ERROR_ARGUMENT, 'opening XH5F block of type "'//trim(adjustl(block_type))//&
                               '" needs "nijk", "x", "y", "z" dummy arguments')
+         call self%hdf5%spoil
          call self%conclude(error)
          return
       endif
@@ -330,6 +486,7 @@ contains
       if ((.not.present(nijk)).or.(.not.present(emin)).or.(.not.present(dxyz))) then
          call self%note(MOTION_ERROR_ARGUMENT, 'opening XH5F block of type "'//trim(adjustl(block_type))//&
                               '" needs "nijk", "emin", "dxyz" dummy arguments')
+         call self%hdf5%spoil
          call self%conclude(error)
          return
       endif
@@ -369,6 +526,7 @@ contains
       if ((.not.present(nijk)).or.(.not.present(nodes))) then
          call self%note(MOTION_ERROR_ARGUMENT, 'opening XH5F block of type "'//trim(adjustl(block_type))//&
                               '" needs "nijk", "nodes" dummy arguments')
+         call self%hdf5%spoil
          call self%conclude(error)
          return
       endif
@@ -398,6 +556,7 @@ contains
       endif
    case default
       call self%note(MOTION_ERROR_ARGUMENT, 'block of type "'//trim(adjustl(block_type))//'" is unknown')
+      call self%hdf5%spoil
       call self%conclude(error)
       return
    endselect
@@ -405,6 +564,17 @@ contains
    endsubroutine open_block
 
    ! load/save block field
+   function dataset_name_of(self, field_name) result(dataset_name)
+   !< Return the name of the dataset of a field to save, if the caller gives none: that of the field or, in a file written by all
+   !< the processes, that of the open block and of the field, as `declare_field` names it.
+   class(xh5f_file_object), intent(in) :: self         !< File handler.
+   character(*),            intent(in) :: field_name   !< Name of the field.
+   character(:), allocatable           :: dataset_name !< Name of the dataset.
+
+   dataset_name = trim(adjustl(field_name))
+   if (self%hdf5%is_shared .and. self%block_name /= '') dataset_name = self%block_name%chars()//'-'//dataset_name
+   endfunction dataset_name_of
+
    subroutine resolve_load_dataset(self, xdmf_field_name, hdf5_field_name, field_format, dataset_name)
    !< Resolve the HDF5 dataset name for a block field, blank for an invalid request, which is noted.
    class(xh5f_file_object),   intent(inout)        :: self            !< File handler.

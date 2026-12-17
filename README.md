@@ -25,7 +25,7 @@
 <table>
 <tr>
 <td><b>💾 High-level XH5F API</b><br><sub><code>xh5f_file_object</code> writes the HDF5 data and the XDMF description in the same calls: open a file, a grid, a block, save its fields, close. <a href="https://szaghi.github.io/MOTIOn/guide/usage">Usage</a></sub></td>
-<td><b>📂 One file per rank</b><br><sub>Each MPI rank writes the blocks it owns to its own HDF5 file, without waiting for the others; MOTIOn starts MPI if your code has not. <a href="https://szaghi.github.io/MOTIOn/guide/features">Features</a></sub></td>
+<td><b>📂 One file per rank, or one for all</b><br><sub>Each MPI rank writes the blocks it owns to its own HDF5 file, without waiting for the others, or all the ranks write <a href="https://szaghi.github.io/MOTIOn/guide/usage#one-file-or-many">one file</a>; MOTIOn starts MPI if your code has not. <a href="https://szaghi.github.io/MOTIOn/guide/features">Features</a></sub></td>
 </tr>
 <tr>
 <td><b>🧭 XDMF gathered by the master</b><br><sub>Every rank builds the XDMF tags of its blocks; closing the asynchronous collection gathers them on rank 0 with one <code>MPI_GATHERV</code>, and rank 0 writes the single XDMF file. <a href="https://szaghi.github.io/MOTIOn/guide/usage">Usage</a></sub></td>
