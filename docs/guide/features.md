@@ -15,6 +15,8 @@ title: Features
 | default | one for each process | nobody, to open and to write; the XDMF file is gathered from all |
 | `shared=.true.` | one for all the processes | all, to open, declare and close; each writes its blocks on its own, by MPI-IO |
 
+What is in a file, for a program that reads it without MOTIOn: [XH5F v1 layout](xh5f-v1.md).
+
 ### Grid topologies
 
 | Block type constant | Description |
