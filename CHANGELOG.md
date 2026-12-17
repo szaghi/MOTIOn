@@ -4,11 +4,17 @@ All notable changes to this project are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [0.2.0] — 2026-12-17
 ### Added
 - **build**: Fpm support
 
 - **install**: The one-line installer
+
+- Errors returned to the caller, any communicator
+
+
+### Changed
+- **hdf5**: HDF5 files without the HDF5 library
 
 
 ### Documentation
@@ -21,6 +27,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **og**: The Open Graph card in the family's fonts
 
 - **landing**: The family's common landing elements
+
+- **guide**: Performance page
 
 
 ### Fixed
@@ -37,6 +45,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **xh5f**: Round trip HDF5 block fields
 
 - **build**: Use compiler-matched HDF5 from the toolchain
+
 
 ## [0.1.2] — 2026-10-06
 ### Fixed

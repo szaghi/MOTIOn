@@ -1,5 +1,5 @@
 name = "MOTIOn"
-version = "0.1.2"
+version = "0.2.0"
 author = "Stefano Zaghi"
 description = "Modular (HPC) Optimized Toolkit (for) IO (in fortra)n"
 homepage = "https://github.com/szaghi/MOTIOn"
