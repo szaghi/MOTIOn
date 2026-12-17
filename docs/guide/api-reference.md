@@ -103,6 +103,21 @@ call xh5f%close_grid
 call xh5f%close_grid(grid_type=XDMF_PARAMETERS%XDMF_GRID_TYPE_COLLECTION_ASYNC)
 ```
 
+`open_block` also takes `ghosts(2,3)`, the ghost layers among the cells at the low and high side of x, y, z, and `level`, for the header below.
+
+### `set_metadata`
+
+Gives the HDF5 file a [header](usage.md#files-that-say-what-they-hold), written by `close_file`. Every argument is optional.
+
+| Argument | Content |
+|---|---|
+| `null_axes(3)` | logical: nothing varies along x, y, z |
+| `time_iteration` | the iteration, `I8P` |
+| `time_unit`, `length_unit` | units of the time and of the geometry |
+| `constant_name(:)`, `constant_value(:)` | constants of the run, such as `gamma`: names and `R8P` values, together |
+| `field_name(:)`, `field_unit(:)` | fields that have a unit, and their units, together |
+| `error` | `MOTION_ERROR_STATE` if no file is open to be written, `MOTION_ERROR_ARGUMENT` if two lists are not together or not as long |
+
 ### `save_block_field`
 
 Overloaded for scalar 0D (`field` is a scalar), 3-D arrays, and 4-D arrays (vector/tensor). Each variant accepts all PENF kinds.
@@ -183,6 +198,10 @@ call hdf5%save_dataset(dset_name='time', dset=t)
 call hdf5%declare_dataset(dset_name='block_7', dset_kind='R8P', nd=nijk, owner=3_I4P)
 call hdf5%load_dataset(dset_name='time', dset=t)
 ```
+
+`save_once(dset_name, nd, dset)` saves a dataset that the file has once, not one for each block, also text, also without dimensions (`nd` of size 0): `dset` has
+one dimension, and `nd` those of the dataset, 7 at most and 1 for text: if they do not hold as many elements, the error is `MOTION_ERROR_SHAPE`. In a file written by all the processes they all call it, with the same values, and the first one writes them.
+`is_writing()` is true while a file is open to be written.
 
 ### Introspection
 

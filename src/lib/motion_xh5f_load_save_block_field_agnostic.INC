@@ -81,6 +81,9 @@
       call self%hdf5%open_dspace(dataspace_type=HDF5_PARAMETERS%HDF5_DATASPACE_TYPE_SIMPLE, nd=[1_I8P])
       call self%hdf5%save_dataset(dset_name=hdf5_field_name_, dset=field, error=inner)
       call self%note(inner%code, trim(inner%message))
+      if (.not.inner%failed()) &
+         call self%note_field(field_name=xdmf_field_name, dataset_name=hdf5_field_name_, nd=[1_I8P], &
+                              field_center=XDMF_PARAMETERS%XDMF_ATTR_CENTER_GRID)
       call self%hdf5%close_dspace
       dataitem_content = self%hdf5%filename//':'//hdf5_field_name_
    case(XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_XML)
@@ -121,6 +124,9 @@
       call self%hdf5%open_dspace(dataspace_type=HDF5_PARAMETERS%HDF5_DATASPACE_TYPE_SIMPLE, nd=nd)
       call self%hdf5%save_dataset(dset_name=hdf5_field_name_, nd=nd, dset=field, error=inner)
       call self%note(inner%code, trim(inner%message))
+      if (.not.inner%failed()) &
+         call self%note_field(field_name=xdmf_field_name, dataset_name=hdf5_field_name_, nd=nd, &
+                              field_center=field_center)
       call self%hdf5%close_dspace
       dataitem_content = self%hdf5%filename//':'//hdf5_field_name_
    case(XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_XML)
@@ -162,6 +168,9 @@
       call self%hdf5%open_dspace(dataspace_type=HDF5_PARAMETERS%HDF5_DATASPACE_TYPE_SIMPLE, nd=nd)
       call self%hdf5%save_dataset(dset_name=hdf5_field_name_, nd=nd, dset=field, error=inner)
       call self%note(inner%code, trim(inner%message))
+      if (.not.inner%failed()) &
+         call self%note_field(field_name=xdmf_field_name, dataset_name=hdf5_field_name_, nd=nd, &
+                              field_center=field_center)
       call self%hdf5%close_dspace
       dataitem_content = self%hdf5%filename//':'//hdf5_field_name_
    case(XDMF_PARAMETERS%XDMF_DATAITEM_NUMBER_FORMAT_XML)

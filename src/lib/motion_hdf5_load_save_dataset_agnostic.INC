@@ -55,6 +55,8 @@
    VARTYPE(KKP), pointer, contiguous :: p6(:,:,:,:,:,:) !< The elements with 6 dimensions.
    VARTYPE(KKP), pointer, contiguous :: p7(:,:,:,:,:,:,:) !< The elements with 7 dimensions.
    select case(size(nd))
+   case(0)
+      call self%hdf5%write(dset_name, dset(1), failure)
    case(1)
       call self%hdf5%write(dset_name, dset(1:nd(1)), failure)
    case(2)
@@ -77,6 +79,34 @@
       call self%hdf5%write(dset_name, p7, failure)
    endselect
    endsubroutine SAVE_KKP
+
+   subroutine SAVE_ONCE_KKP(self, dset_name, nd, dset, error)
+   !< Save a dataset that the file has once, kind KKP.
+   class(hdf5_file_object), intent(inout)         :: self      !< File handler.
+   character(*),            intent(in)            :: dset_name !< Dataset name.
+   integer(I8P),            intent(in)            :: nd(:)     !< Its dimensions: none for a scalar.
+   VARTYPE(KKP),            intent(in), contiguous, target :: dset(:) !< Its elements.
+   type(motion_error),      intent(out), optional :: error     !< The error: without it a failure stops the program.
+   type(hdf5_error)                               :: failure   !< The error, local var.
+#ifdef MOTION_SHARED_FILE
+   VARTYPE(KKP), parameter                        :: mold=0    !< A number of this kind.
+#endif
+
+   if (.not.self%is_writing()) then
+      call failure%set(HDF5_ERROR_STATE, 'the file is not open to be written')
+   elseif (size(nd) > 7 .or. product(nd) /= size(dset, kind=I8P)) then
+      call failure%set(HDF5_ERROR_SHAPE, dset_name//': '//trim(str(size(dset), .true.))//' elements do not fill '// &
+                                         trim(str(size(nd), .true.))//' dimensions, 7 at most, of '// &
+                                         trim(str(product(nd), .true.)))
+   else
+#ifdef MOTION_SHARED_FILE
+      if (self%is_shared) call self%hdf5%declare(dset_name, mold, nd, failure, owner=0_I4P)
+#endif
+      if (.not.failure%failed() .and. (.not.self%is_shared .or. self%myrank == 0_I4P)) &
+         call SAVE_KKP(self, dset_name, nd, dset, failure)
+   endif
+   call self%report_save(failure, error)
+   endsubroutine SAVE_ONCE_KKP
 
    subroutine LOAD_DATASET_KKP_0D(self, dset_name, dset, error)
    !< Load dataset in dataspace, kind KKP, rank 0D.
@@ -442,3 +472,4 @@
 #undef SAVE_DATASET_KKP_7D
 #undef LOAD_KKP
 #undef SAVE_KKP
+#undef SAVE_ONCE_KKP

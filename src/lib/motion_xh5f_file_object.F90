@@ -7,6 +7,7 @@ use motion_file_abst_object
 use motion_hdf5_file_object
 use motion_xdmf_file_object
 use motion_xh5f_blocks_object
+use motion_xh5f_header_object
 use penf
 use stringifor
 
@@ -29,7 +30,9 @@ type, extends(file_base_object) :: xh5f_file_object
    type(xdmf_file_object) :: xdmf             !< XDMF file handler.
    logical                :: with_xdmf=.true. !< Sentinel to exclude XDMF file.
    type(xh5f_blocks_object) :: blocks         !< The blocks of all the processes, filled by `declare_blocks`.
+   type(xh5f_header_object), private :: header !< What the file will say of its data, if `set_metadata` is called.
    type(string), private    :: block_name     !< Name of the open block.
+   logical, private         :: is_block_saved=.false. !< The geometry of the open block is in the file.
    contains
       ! file methods
       procedure, pass(self) :: close_file !< Close XH5F file.
@@ -42,6 +45,7 @@ type, extends(file_base_object) :: xh5f_file_object
       procedure, pass(self) :: open_grid                  !< Open grid.
       procedure, pass(self) :: open_block                 !< Open block.
       procedure, pass(self) :: save_block_field_xdmf_tags !< Save field in block, only XDMF tags.
+      procedure, pass(self) :: set_metadata               !< Set what the file says of its data.
       generic               :: load_block_field =>      &
                                load_block_field_R8P_0D, &
                                load_block_field_R8P_3D, &
@@ -83,6 +87,7 @@ type, extends(file_base_object) :: xh5f_file_object
       ! private methods
       procedure, pass(self), private :: close_xdmf !< Close the XDMF file.
       procedure, pass(self), private :: dataset_name_of !< Return the name of the dataset of a field, if the caller gives none.
+      procedure, pass(self), private :: note_field !< Note a field that is saved, for the header of the file.
       procedure, pass(self), private :: load_block_field_R8P_0D !< Load field in block, kind R8P, rank 0D.
       procedure, pass(self), private :: load_block_field_R8P_3D !< Load field in block, kind R8P, rank 3D.
       procedure, pass(self), private :: load_block_field_R8P_4D !< Load field in block, kind R8P, rank 4D.
@@ -145,11 +150,15 @@ contains
    ! files methods
    subroutine close_file(self, error)
    !< Close XH5F file. With `error` and an XDMF file, or with a file written by all of them, all the processes of the communicator
-   !< call it, and all have the error of any of them.
+   !< call it, and all have the error of any of them. The header is written here, if `set_metadata` was called.
    class(xh5f_file_object), intent(inout)         :: self  !< File handler.
    type(motion_error),      intent(out), optional :: error !< The error: without it a failure stops the program.
    type(motion_error)                             :: inner !< Error of a file.
 
+   if (self%hdf5%is_writing()) then
+      call self%header%save(hdf5=self%hdf5, declared=self%blocks, error=inner)
+      call self%note(inner%code, trim(inner%message))
+   endif
    call self%hdf5%close_file(error=inner)
    call self%note(inner%code, trim(inner%message))
    if (self%with_xdmf) then
@@ -202,6 +211,7 @@ contains
    endselect
    call self%file_base_object%initialize(comm=comm)
    self%blocks = xh5f_blocks_object()
+   self%header = xh5f_header_object()
    self%block_name = ''
    self%with_xdmf = present(filename_xdmf)
    call self%hdf5%open_file(filename=filename_hdf5, act=act_, comm=comm, shared=shared, error=inner)
@@ -361,6 +371,7 @@ contains
    type(motion_error)                             :: inner         !< Error of the HDF5 file.
    character(:), allocatable                      :: field_center_ !< Field center, local var.
    integer(I8P), allocatable                      :: nd(:)         !< Dimensions of the dataset.
+   integer(I4P)                                   :: components_   !< Components, 0 without.
    integer(I4P)                                   :: b             !< Counter.
 
    field_center_ = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL ; if (present(field_center)) field_center_ = trim(adjustl(field_center))
@@ -388,6 +399,10 @@ contains
          call self%note(inner%code, trim(inner%message))
          if (inner%failed()) exit
       enddo
+      components_ = 0_I4P ; if (present(components)) components_ = int(components, I4P)
+      if (self%pending_code() == MOTION_OK) &
+         call self%header%declare_field(field=trim(adjustl(field_name)), center=field_center_, components=components_, &
+                                        is_declared=.true.)
    endif
    if (present(error)) call self%agree
    call self%conclude(error)
@@ -411,8 +426,8 @@ contains
    call self%conclude(error)
    endsubroutine open_grid
 
-   subroutine open_block(self, block_type, block_name, nijk, emin, dxyz, x, y, z, nodes, time, error)
-   !< Open block.
+   subroutine open_block(self, block_type, block_name, nijk, emin, dxyz, x, y, z, nodes, time, error, ghosts, level)
+   !< Open block. The ghost layers and the level go in the header of the file, see `set_metadata`.
    class(xh5f_file_object), intent(inout)        :: self           !< File handler.
    character(*),            intent(in)           :: block_type     !< Block type.
    character(*),            intent(in), optional :: block_name     !< Block name.
@@ -423,12 +438,15 @@ contains
    real(R8P),               intent(in), optional :: nodes(:,:,:,:) !< Nodes coordinates for curvilinear grid [3,nijk+1].
    real(R8P),               intent(in), optional :: time           !< Current time.
    type(motion_error),      intent(out), optional :: error         !< The error: without it a failure stops the program.
+   integer(I4P),            intent(in), optional :: ghosts(2,3)    !< Ghost layers among the cells, low and high side of x, y, z.
+   integer(I4P),            intent(in), optional :: level          !< AMR level, larger is finer.
    type(motion_error)                            :: inner          !< Error of a file.
    integer(I8P), allocatable                     :: nd(:)          !< Dataspece dimensions.
    type(string)                                  :: block_name_    !< Block name, local var.
 
    block_name_ = block_name_%tempname(prefix='block-') ; if (present(block_name)) block_name_ = trim(adjustl(block_name))
    self%block_name = block_name_
+   self%is_block_saved = .false.
    select case(trim(adjustl(block_type)))
    case(XH5F_PARAMETERS%XH5F_BLOCK_CARTESIAN)
       if ((.not.present(nijk)).or.(.not.present(x)).or.(.not.present(y)).or.(.not.present(z))) then
@@ -450,6 +468,10 @@ contains
       call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-z', nd=nijk(3)+1, dset=z, error=inner)
       call self%note(inner%code, trim(inner%message))
       call self%hdf5%close_dspace
+      self%is_block_saved = self%pending_code() == MOTION_OK
+      if (self%is_block_saved) &
+         call self%header%add_block(name=block_name_%chars(), owner=self%myrank, kind=XH5F_KIND_RECTILINEAR, cells=nijk, &
+                                    level=level, ghosts=ghosts, time=time)
       if (self%with_xdmf) then
          call self%xdmf%open_grid_tag(grid_name=block_name_%chars(), error=inner)
          call self%note(inner%code, trim(inner%message))
@@ -496,6 +518,10 @@ contains
       call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-dxdydz', nd=3_I8P, dset=[dxyz(3),dxyz(2),dxyz(1)], error=inner)
       call self%note(inner%code, trim(inner%message))
       call self%hdf5%close_dspace
+      self%is_block_saved = self%pending_code() == MOTION_OK
+      if (self%is_block_saved) &
+         call self%header%add_block(name=block_name_%chars(), owner=self%myrank, kind=XH5F_KIND_UNIFORM, cells=nijk, &
+                                    level=level, ghosts=ghosts, origin=emin, spacing=dxyz, time=time)
       if (self%with_xdmf) then
          call self%xdmf%open_grid_tag(grid_name=block_name_%chars(), error=inner)
          call self%note(inner%code, trim(inner%message))
@@ -535,6 +561,10 @@ contains
       call self%hdf5%save_dataset(dset_name=block_name_%chars()//'-nodes', nd=nd, dset=nodes, error=inner)
       call self%note(inner%code, trim(inner%message))
       call self%hdf5%close_dspace
+      self%is_block_saved = self%pending_code() == MOTION_OK
+      if (self%is_block_saved) &
+         call self%header%add_block(name=block_name_%chars(), owner=self%myrank, kind=XH5F_KIND_CURVILINEAR, cells=nijk, &
+                                    level=level, ghosts=ghosts, time=time)
       if (self%with_xdmf) then
          call self%xdmf%open_grid_tag(grid_name=block_name_%chars(), error=inner)
          call self%note(inner%code, trim(inner%message))
@@ -563,6 +593,36 @@ contains
    call self%conclude(error)
    endsubroutine open_block
 
+   subroutine set_metadata(self, null_axes, time_iteration, time_unit, length_unit, constant_name, constant_value, field_name, &
+                           field_unit, error)
+   !< Set what the file says of its data, beyond what `open_block` and `save_block_field` know: from here on the file has a header,
+   !< the group `/xh5f` of the XH5F v1 layout, written when it is closed. Without this call there is none.
+   !<
+   !< It is called while a file is open to be written, also more than once: what is given replaces what was there. Nothing is asked:
+   !< what is not given is written as such. With a file written by all the processes they all call it, with the same values.
+   class(xh5f_file_object), intent(inout)         :: self              !< File handler.
+   logical,                 intent(in),  optional :: null_axes(3)      !< Nothing varies along x, y, z.
+   integer(I8P),            intent(in),  optional :: time_iteration    !< The iteration.
+   character(*),            intent(in),  optional :: time_unit         !< Unit of time.
+   character(*),            intent(in),  optional :: length_unit       !< Unit of length.
+   character(*),            intent(in),  optional :: constant_name(:)  !< Names of the constants of the run, such as gamma [nc].
+   real(R8P),               intent(in),  optional :: constant_value(:) !< Their values [nc].
+   character(*),            intent(in),  optional :: field_name(:)     !< Names of the fields that have a unit [nu].
+   character(*),            intent(in),  optional :: field_unit(:)     !< Their units [nu].
+   type(motion_error),      intent(out), optional :: error             !< The error: without it a failure stops the program.
+   type(motion_error)                             :: inner             !< Error of the header.
+
+   if (.not.self%hdf5%is_writing()) then
+      call self%note(MOTION_ERROR_STATE, 'the metadata of a file are set while it is open to be written')
+   else
+      call self%header%set(null_axes=null_axes, time_iteration=time_iteration, time_unit=time_unit, length_unit=length_unit, &
+                           constant_name=constant_name, constant_value=constant_value, field_name=field_name, &
+                           field_unit=field_unit, error=inner)
+      call self%note(inner%code, self%hdf5%filename%chars()//': '//trim(inner%message))
+   endif
+   call self%conclude(error)
+   endsubroutine set_metadata
+
    ! load/save block field
    function dataset_name_of(self, field_name) result(dataset_name)
    !< Return the name of the dataset of a field to save, if the caller gives none: that of the field or, in a file written by all
@@ -574,6 +634,24 @@ contains
    dataset_name = trim(adjustl(field_name))
    if (self%hdf5%is_shared .and. self%block_name /= '') dataset_name = self%block_name%chars()//'-'//dataset_name
    endfunction dataset_name_of
+
+   subroutine note_field(self, field_name, dataset_name, nd, field_center)
+   !< Note a field that is saved, for the header of the file. One saved outside a block, or in a block whose geometry has not been
+   !< saved, has no place there.
+   class(xh5f_file_object), intent(inout)        :: self         !< File handler.
+   character(*),            intent(in)           :: field_name   !< Name of the field.
+   character(*),            intent(in)           :: dataset_name !< Name of its dataset.
+   integer(I8P),            intent(in)           :: nd(:)        !< Dimensions of the dataset.
+   character(*),            intent(in), optional :: field_center !< Its center, Cell by default.
+   character(:), allocatable                     :: center       !< Its center, local var.
+   integer(I4P)                                  :: components   !< Its components, 0 without an axis for them.
+
+   if (self%block_name == '' .or. .not.self%is_block_saved) return
+   components = 0_I4P ; if (size(nd) > 3) components = int(nd(1), I4P)
+   center = XDMF_PARAMETERS%XDMF_ATTR_CENTER_CELL ; if (present(field_center)) center = trim(adjustl(field_center))
+   call self%header%add_field(block=self%block_name%chars(), field=trim(adjustl(field_name)), dataset=dataset_name, &
+                              center=center, components=components)
+   endsubroutine note_field
 
    subroutine resolve_load_dataset(self, xdmf_field_name, hdf5_field_name, field_format, dataset_name)
    !< Resolve the HDF5 dataset name for a block field, blank for an invalid request, which is noted.

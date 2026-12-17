@@ -34,9 +34,84 @@ type :: xh5f_blocks_object
    real(R8P),    allocatable :: origin(:,:)   !< Corner of the first stored cell, x, y, z, NaN if not given [3,n].
    real(R8P),    allocatable :: spacing(:,:)  !< Spacing, x, y, z, NaN if not given [3,n].
    contains
-      procedure, pass(self) :: gather !< Fill the table with the blocks of all the processes.
+      procedure, pass(self) :: append  !< Add a block to the table.
+      procedure, pass(self) :: find    !< Return the row of a block.
+      procedure, pass(self) :: gather  !< Fill the table with the blocks of all the processes.
+      procedure, pass(self) :: reserve !< Make room for some blocks.
 endtype xh5f_blocks_object
 contains
+   subroutine append(self, name, owner, kind, cells, level, ghosts, origin, spacing)
+   !< Add a block to the table. The arrays grow by doubling: they may have more elements than the blocks.
+   class(xh5f_blocks_object), intent(inout)        :: self        !< The table.
+   character(*),              intent(in)           :: name        !< Name of the block.
+   integer(I4P),              intent(in)           :: owner       !< Process that has it.
+   integer(I4P),              intent(in)           :: kind        !< Its kind.
+   integer(I8P),              intent(in)           :: cells(3)    !< Its stored cells.
+   integer(I4P),              intent(in), optional :: level       !< Its AMR level.
+   integer(I4P),              intent(in), optional :: ghosts(2,3) !< Its ghost layers.
+   real(R8P),                 intent(in), optional :: origin(3)   !< The corner of its first stored cell.
+   real(R8P),                 intent(in), optional :: spacing(3)  !< Its spacing.
+   integer(I4P)                                    :: room        !< Blocks that the arrays hold.
+
+   room = 0_I4P ; if (allocated(self%name)) room = size(self%name, kind=I4P)
+   if (self%n + 1_I4P > room) call self%reserve(max(8_I4P, 2_I4P * self%n))
+   self%n = self%n + 1_I4P
+   self%name(self%n) = trim(adjustl(name))
+   self%owner(self%n) = owner
+   self%kind(self%n) = kind
+   self%cells(:,self%n) = cells
+   self%level(self%n) = -1_I4P ; if (present(level)) self%level(self%n) = level
+   self%ghosts(:,:,self%n) = -1_I4P ; if (present(ghosts)) self%ghosts(:,:,self%n) = ghosts
+   self%origin(:,self%n) = ieee_value(1._R8P, ieee_quiet_nan) ; if (present(origin)) self%origin(:,self%n) = origin
+   self%spacing(:,self%n) = ieee_value(1._R8P, ieee_quiet_nan) ; if (present(spacing)) self%spacing(:,self%n) = spacing
+   endsubroutine append
+
+   function find(self, name, from) result(row)
+   !< Return the row of a block, 0 if it is not there. The search starts from a row, and goes round: blocks looked for in the order
+   !< of the table are found at once.
+   class(xh5f_blocks_object), intent(in) :: self !< The table.
+   character(*),              intent(in) :: name !< Name of the block.
+   integer(I4P),              intent(in) :: from !< Row to start from.
+   integer(I4P)                          :: row  !< The row.
+   integer(I4P)                          :: b    !< Counter.
+
+   do b=0_I4P, self%n - 1_I4P
+      row = mod(max(from, 1_I4P) - 1_I4P + b, self%n) + 1_I4P
+      if (self%name(row)%chars() == name) return
+   enddo
+   row = 0_I4P
+   endfunction find
+
+   subroutine reserve(self, room)
+   !< Make room for some blocks, with those that are there: all the arrays are allocated from here on.
+   class(xh5f_blocks_object), intent(inout) :: self !< The table.
+   integer(I4P),              intent(in)    :: room !< Blocks to make room for.
+   type(xh5f_blocks_object)                 :: new  !< The table with more room.
+   integer(I4P)                             :: n    !< Blocks that are there.
+
+   n = self%n
+   allocate(new%name(room), new%owner(room), new%kind(room), new%level(room), new%cells(3,room), new%ghosts(2,3,room), &
+            new%origin(3,room), new%spacing(3,room))
+   if (n > 0_I4P) then
+      new%name(1:n) = self%name(1:n)
+      new%owner(1:n) = self%owner(1:n)
+      new%kind(1:n) = self%kind(1:n)
+      new%level(1:n) = self%level(1:n)
+      new%cells(:,1:n) = self%cells(:,1:n)
+      new%ghosts(:,:,1:n) = self%ghosts(:,:,1:n)
+      new%origin(:,1:n) = self%origin(:,1:n)
+      new%spacing(:,1:n) = self%spacing(:,1:n)
+   endif
+   call move_alloc(new%name, self%name)
+   call move_alloc(new%owner, self%owner)
+   call move_alloc(new%kind, self%kind)
+   call move_alloc(new%level, self%level)
+   call move_alloc(new%cells, self%cells)
+   call move_alloc(new%ghosts, self%ghosts)
+   call move_alloc(new%origin, self%origin)
+   call move_alloc(new%spacing, self%spacing)
+   endsubroutine reserve
+
    subroutine gather(self, comm, name, kind, cells, level, ghosts, origin, spacing, code)
    !< Fill the table with the blocks of all the processes of a communicator: they all call it, each with its own blocks, or none.
    class(xh5f_blocks_object), intent(inout)        :: self          !< The table.

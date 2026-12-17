@@ -198,7 +198,7 @@ end program one_file
 - **The name of a dataset** is `<block>-<field>` if `save_block_field` gets no `hdf5_field_name`; one given must be that too.
 - **A field of the nodes** is declared with `field_center=XDMF_PARAMETERS%XDMF_ATTR_CENTER_NODE`, a number for each block with
   `XDMF_ATTR_CENTER_GRID`. What goes in the XDMF file (`XDMF_DATAITEM_NUMBER_FORMAT_XML`) is not declared.
-- **A declared dataset that nobody saves** stays in the file, with zeros.
+- **A declared dataset that nobody saves** stays in the file, with zeros. A block that nobody opens is not in the [header](#files-that-say-what-they-hold), if there is one.
 - **An error of one process**, such as a dataset that is not declared or a full disk, is an error for all when the file is closed, also if the
   process is alone: the file is not finished, and no reader opens it. So is a declaration that is not the same on all. After a save that
   failed, write the file again from the start.
@@ -207,6 +207,38 @@ end program one_file
 
 It needs the part of HDFor that uses MPI, which the modes of MOTIOn's `fobos` compile; see
 [Installation](installation.md#one-file-for-all-the-processes) for your project. Without it `shared=.true.` is the error `MOTION_ERROR_UNSUPPORTED`.
+
+## Files that say what they hold
+
+An HDF5 file of blocks and fields does not say by itself which are its ghost layers, its iteration or its units. With a call to `set_metadata` MOTIOn adds a
+header to the file, the group `/xh5f`, so that a program reads it without the XDMF file and without the input of the run. What is in it, and a reader in
+Python: [XH5F v1 layout](xh5f-v1.md).
+
+```fortran
+call xh5f%open_file(filename_hdf5=filename, filename_xdmf='sim.xdmf', act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE)
+call xh5f%set_metadata(null_axes      = [.false., .false., .true.], & ! nothing varies along z
+                       time_iteration = 1200_I8P,                   &
+                       time_unit      = 's',                        &
+                       length_unit    = 'm',                        &
+                       constant_name  = ['gamma', 'R    '],         &
+                       constant_value = [1.4_R8P, 287.05_R8P],      &
+                       field_name     = ['pressure', 'velocity'],   &
+                       field_unit     = ['Pa ', 'm/s'])
+
+! the ghost layers among the cells of the block, at the low and at the high side of x, y, z, and its level of refinement
+call xh5f%open_block(block_type = XH5F_PARAMETERS%XH5F_BLOCK_CARTESIAN_UNIFORM,                  &
+                     block_name = 'block_01', nijk = nijk, emin = emin, dxyz = dxyz, time = time, &
+                     ghosts     = reshape([3, 3,  3, 3,  3, 3], [2,3]), level = 2)
+```
+
+- **Nothing is asked**: what is not given is written as such (-1, NaN, a blank), and `call xh5f%set_metadata` alone is enough for a header. The names, kinds
+  and cells of the blocks, their origins and spacings, the time and the fields come from `open_block` and `save_block_field`.
+- **It is called while the file is open**, before or after the blocks, also more than once: what is given replaces what was there.
+- **`nijk` counts the ghost layers**, and `emin` is the corner of the first cell stored, a ghost if there are any: `ghosts` says how many they are.
+- **`ghosts` and `level`** may be given to `declare_blocks` instead; what `open_block` gives counts more.
+- **In a file written by all the processes** they all call it, with the same values, and those of the first process are written. If some do not call it, all
+  have an error when the file is closed.
+- **Without the call** there is no header: the files are, byte by byte, those of before.
 
 ## Low-level API — HDF5 + XDMF separately
 

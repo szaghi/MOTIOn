@@ -8,12 +8,8 @@ What an HDF5 file written by `xh5f_file_object` holds, so that a program can rea
 run. An XH5F file is an HDF5 file with two things in it:
 
 - the **data**: the geometry and the fields of each block, datasets in the root group, as MOTIOn has always written them;
-- the **header**: the group `/xh5f`, which says what the data are. It is what this page adds.
-
-::: warning Not written yet
-This is the specification. MOTIOn 0.2 writes the data alone; the header comes with the next step of
-[the plan](https://github.com/szaghi/MOTIOn/issues/6) (4.2).
-:::
+- the **header**: the group `/xh5f`, which says what the data are. It is there if the program calls
+  [`set_metadata`](usage.md#files-that-say-what-they-hold); without that call a file has the data alone, as before.
 
 ## Conventions
 
@@ -33,8 +29,10 @@ This is the specification. MOTIOn 0.2 writes the data alone; the header comes wi
 | Object | Type, shape | Content |
 |---|---|---|
 | `/xh5f/version` | `int32` | 1 |
-| `/xh5f/time` | `float64` | the time of the blocks; NaN if none was given, or not the same for all |
+| `/xh5f/time` | `float64` | the time given to the blocks; NaN if none has one, or they are not the same |
 | `/xh5f/time_iteration` | `int64` | the iteration; -1 if not given |
+| `/xh5f/time_unit` | `text` | unit of the time; blank if not given |
+| `/xh5f/length_unit` | `text` | unit of the geometry: origins, spacings, nodes; blank if not given |
 | `/xh5f/rank` | `int32` | the MPI process that wrote the file, from 0; -1 for [one file written by all](usage.md#one-file-or-many) |
 | `/xh5f/ranks` | `int32` | the processes that wrote together |
 | `/xh5f/null_axes` | `int32` `(3)` | for x, y, z: 1 if nothing varies along the axis, 0 if it does; -1 if not given |
@@ -47,7 +45,7 @@ This is the specification. MOTIOn 0.2 writes the data alone; the header comes wi
 | `/xh5f/blocks/origin` | `float64` `(nb, 3)` | uniform blocks: x, y, z of the low corner of the first *stored* cell; NaN for the others |
 | `/xh5f/blocks/spacing` | `float64` `(nb, 3)` | uniform blocks: size of a cell along x, y, z; NaN for the others |
 | `/xh5f/fields/name` | `text` `(nf)` | names of the fields |
-| `/xh5f/fields/center` | `text` `(nf)` | `Cell`, `Node` or `Grid` (one value for the block) |
+| `/xh5f/fields/center` | `text` `(nf)` | `Cell`, `Node` or `Grid` (a value for the block, or one for each component) |
 | `/xh5f/fields/components` | `int32` `(nf)` | components; 0 if the dataset has no axis for them |
 | `/xh5f/fields/unit` | `text` `(nf)` | unit; blank if not given |
 | `/xh5f/fields/alias/block`, `field`, `dataset` | `text` `(na)` each | a field of a block whose dataset does not follow the rule: the name of the block, of the field, of the dataset |
@@ -56,9 +54,15 @@ This is the specification. MOTIOn 0.2 writes the data alone; the header comes wi
 
 - **The blocks are those of the file.** With a file for each process, a set is complete with `ranks` files of the same `time_iteration`; with
   `rank` -1 the one file has them all. A process without blocks writes a file with `nb` 0.
+- **A block is in the table if its geometry was saved.** In a file written by all the processes, one declared and never opened is not: its datasets are there,
+  with zeros.
 - **The fields are those of the file, once each.** A block may lack some of them: look for the dataset. A field that a program saves with different centers
   or components has a row for each.
-- **What went in the XDMF file only** (`XDMF_DATAITEM_NUMBER_FORMAT_XML`) is not here.
+- **The name of a field is used once in a block**: an alias is found by block and field.
+- **A field saved from a single number** has the center `Grid`, whatever the program says. One with another center of XDMF (`Edge`, `Face`, `Other`) has that
+  name here, and this page does not say its shape.
+- **What is not here**: what went in the XDMF file only (`XDMF_DATAITEM_NUMBER_FORMAT_XML`), and what was saved outside a block, or in a block whose
+  geometry could not be saved.
 
 ## The data
 
@@ -84,7 +88,7 @@ The dataset of a field is `<block>-<field>`, unless an alias gives another name.
 |---|---|---|
 | `Cell` | `(nk, nj, ni)` | `(nk, nj, ni, c)` |
 | `Node` | `(nk+1, nj+1, ni+1)` | `(nk+1, nj+1, ni+1, c)` |
-| `Grid` | `(1)` | |
+| `Grid` | `(1)`, or `(1, 1, 1)` | `(1, 1, 1, c)` |
 
 **Do not split the name of a dataset to find its block and its field**: both may have a `-` in them, as in `block_000000001-proc000000-q-01`. Join the names
 of the header instead.
@@ -119,11 +123,12 @@ def read_xh5f(filename):
     """The header's scalars, and the blocks: their geometry and fields without the ghost cells, arrays [x, y, z]."""
     with h5py.File(filename, "r") as h5:
         if "xh5f" not in h5:
-            raise ValueError(f"{filename}: no header, written before XH5F v1")
+            raise ValueError(f"{filename}: no XH5F header")
         head = h5["xh5f"]
         if head["version"][()] != 1:
             raise ValueError(f"{filename}: XH5F version {head['version'][()]}, not 1")
         run = {k: head[k][()] for k in ("time", "time_iteration", "rank", "ranks", "null_axes")}
+        run["time_unit"], run["length_unit"] = text(head["time_unit"][()]) + text(head["length_unit"][()])
         run["constants"] = dict(zip(text(head["constants/name"][()]), head["constants/value"][()]))
         table = {k: head["blocks"][k][()] for k in ("kind", "level", "cells", "ghosts", "origin", "spacing")}
         alias = {(b, f): d for b, f, d in zip(*(text(head["fields/alias"][k][()]) for k in ("block", "field", "dataset")))}
@@ -149,9 +154,22 @@ def read_xh5f(filename):
 
 The geometry takes the same few reads whatever the number of blocks.
 
+## Checking a file
+
+`scripts/check_xh5f.py`, in MOTIOn's repository, checks files against this page: every object, its type, its shape, its values, and that they agree with
+the data. It needs h5py.
+
+```bash
+python3 scripts/check_xh5f.py sim-*.h5
+```
+
+The test `motion_xh5f_header_mpi_test` writes small files of every sort: the three kinds of block, with all the metadata and with none, a process without
+blocks, one file for all the processes. They serve to test other readers too.
+
 ## Versions
 
-- A file **without `/xh5f`** was written before this version: it has the data of this page, and nothing to say how many ghost layers they have.
+- A file **without `/xh5f`** was written before this version, or by a program that does not call `set_metadata`: it has the data of this page, and nothing to
+  say how many ghost layers they have.
 - **`version` changes when a reader of the version before would go wrong.** New objects may come under `/xh5f` without a new version: ignore those you do not
   know.
 - A reader of older files that goes through the names of the root group now finds `xh5f` among them, a group and not a dataset: skip it, or look for the names
@@ -175,6 +193,7 @@ Where a reader finds today what is not in the data, after the scripts of ADAM's
 | the fields | a list in the script | `fields/name`, `fields/components` |
 | dataset of a field | `<block>-<field>`, in the script | `dataset_rule`, `fields/alias` |
 | time | `<Time Value=` in the XDMF file | `time` |
+| units of time and length | nowhere | `time_unit`, `length_unit` |
 | iteration | nine digits in the name of the file | `time_iteration` |
 | the files of an iteration | `-proc` and six digits in their names | `rank`, `ranks` |
 | gamma | in the script, 1.4 | `constants/name`, `constants/value` |

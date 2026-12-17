@@ -34,6 +34,7 @@ type, extends(file_base_object) :: hdf5_file_object
    type(hdf5_file), pointer, private  :: hdf5=>null() !< The file: copies of a handler share it, until one closes it.
    integer(I8P), allocatable, private :: nd(:)        !< Dimensions of the open dataspace.
    logical                            :: is_shared=.false. !< All the processes of the communicator write this one file.
+   logical, private                   :: is_new=.false.    !< The file is open to be written.
    contains
       ! public methods
       procedure, pass(self) :: h5f_initialize !< Initialize HDF5 fortran interface.
@@ -49,6 +50,7 @@ type, extends(file_base_object) :: hdf5_file_object
       ! inquire dataset
       procedure, pass(self) :: does_dataset_exist !< Return true if dataset exist in file.
       procedure, pass(self) :: get_dataset_dims   !< Get dataset dimensions.
+      procedure, pass(self) :: is_writing         !< Return true if the file is open to be written.
       ! load/save dataset
       generic               :: load_dataset =>      &
                                load_dataset_R8P_7D, &
@@ -148,7 +150,22 @@ type, extends(file_base_object) :: hdf5_file_object
                                save_dataset_I1P_2D, &
                                save_dataset_I1P_1D, &
                                save_dataset_I1P_0D !< Save dataset in dataspace.
+      generic               :: save_once =>   &
+                               save_once_R8P, &
+                               save_once_R4P, &
+                               save_once_I8P, &
+                               save_once_I4P, &
+                               save_once_I2P, &
+                               save_once_I1P, &
+                               save_once_text !< Save a dataset that the file has once: in a file of all they all call it.
       ! private methods
+      procedure, pass(self), private :: save_once_R8P       !< Save a dataset that the file has once, kind R8P.
+      procedure, pass(self), private :: save_once_R4P       !< Save a dataset that the file has once, kind R4P.
+      procedure, pass(self), private :: save_once_I8P       !< Save a dataset that the file has once, kind I8P.
+      procedure, pass(self), private :: save_once_I4P       !< Save a dataset that the file has once, kind I4P.
+      procedure, pass(self), private :: save_once_I2P       !< Save a dataset that the file has once, kind I2P.
+      procedure, pass(self), private :: save_once_I1P       !< Save a dataset that the file has once, kind I1P.
+      procedure, pass(self), private :: save_once_text      !< Save a dataset that the file has once, text.
       procedure, pass(self), private :: report              !< End an operation with the error of HDFor.
       procedure, pass(self), private :: report_save         !< End a save with its error.
       procedure, pass(self), private :: load_dataset_R8P_7D !< Load dataset in dataspace, kind R8P, rank 7D.
@@ -295,6 +312,7 @@ contains
 
    is_shared = self%is_shared .and. associated(self%hdf5)
    self%is_shared = .false.
+   self%is_new = .false.
    if (associated(self%hdf5)) then
       call self%hdf5%close(failure)
       deallocate(self%hdf5)
@@ -414,6 +432,7 @@ contains
       deallocate(self%hdf5)
       nullify(self%hdf5)
    endif
+   self%is_new = associated(self%hdf5) .and. act_ /= FILE_PARAMETERS%FILE_ACTION_READONLY
    call self%report(failure, error)
    endsubroutine open_file
 
@@ -516,6 +535,49 @@ contains
    call self%report(failure, error)
    endsubroutine get_dataset_dims
 
+   pure function is_writing(self)
+   !< Return true if the file is open to be written.
+   class(hdf5_file_object), intent(in) :: self       !< File handler.
+   logical                             :: is_writing !< It is.
+
+   is_writing = self%is_new
+   endfunction is_writing
+
+   subroutine save_once_text(self, dset_name, nd, dset, error)
+   !< Save a dataset that the file has once, not one for each block: text. In a file written by all the processes they all call it,
+   !< with the same values, and the first one writes them.
+   class(hdf5_file_object), intent(inout)         :: self      !< File handler.
+   character(*),            intent(in)            :: dset_name !< Dataset name.
+   integer(I8P),            intent(in)            :: nd(:)     !< Its dimension: none for a scalar.
+   character(*),            intent(in)            :: dset(:)   !< Its texts.
+   type(motion_error),      intent(out), optional :: error     !< The error: without it a failure stops the program.
+   type(hdf5_error)                               :: failure   !< The error, local var.
+#ifdef MOTION_SHARED_FILE
+   character(:), allocatable                      :: mold      !< A text as long as these.
+#endif
+
+   if (.not.self%is_writing()) then
+      call failure%set(HDF5_ERROR_STATE, 'the file is not open to be written')
+   elseif (size(nd) > 1 .or. product(nd) /= size(dset, kind=I8P)) then
+      call failure%set(HDF5_ERROR_SHAPE, dset_name//': '//trim(str(size(dset), .true.))//' texts do not fill '// &
+                                         trim(str(size(nd), .true.))//' dimensions, 1 at most, of '// &
+                                         trim(str(product(nd), .true.)))
+   else
+#ifdef MOTION_SHARED_FILE
+      mold = repeat(' ', len(dset)) ! a variable: nvfortran 26.9 gives the expression to a class(*) with length 1
+      if (self%is_shared) call self%hdf5%declare(dset_name, mold, nd, failure, owner=0_I4P)
+#endif
+      if (.not.failure%failed() .and. (.not.self%is_shared .or. self%myrank == 0_I4P)) then
+         if (size(nd) == 0) then
+            call self%hdf5%write(dset_name, dset(1), failure)
+         else
+            call self%hdf5%write(dset_name, dset, failure)
+         endif
+      endif
+   endif
+   call self%report_save(failure, error)
+   endsubroutine save_once_text
+
    subroutine report(self, failure, error)
    !< End an operation with the error of HDFor.
    class(hdf5_file_object), intent(inout)         :: self    !< File handler.
@@ -607,6 +669,7 @@ contains
 #define SAVE_DATASET_KKP_7D save_dataset_R8P_7D
 #define LOAD_KKP load_R8P
 #define SAVE_KKP save_R8P
+#define SAVE_ONCE_KKP save_once_R8P
 #include "motion_hdf5_load_save_dataset_agnostic.INC"
 
 #define KKP R4P
@@ -629,6 +692,7 @@ contains
 #define SAVE_DATASET_KKP_7D save_dataset_R4P_7D
 #define LOAD_KKP load_R4P
 #define SAVE_KKP save_R4P
+#define SAVE_ONCE_KKP save_once_R4P
 #include "motion_hdf5_load_save_dataset_agnostic.INC"
 
 #define KKP I8P
@@ -651,6 +715,7 @@ contains
 #define SAVE_DATASET_KKP_7D save_dataset_I8P_7D
 #define LOAD_KKP load_I8P
 #define SAVE_KKP save_I8P
+#define SAVE_ONCE_KKP save_once_I8P
 #include "motion_hdf5_load_save_dataset_agnostic.INC"
 
 #define KKP I4P
@@ -673,6 +738,7 @@ contains
 #define SAVE_DATASET_KKP_7D save_dataset_I4P_7D
 #define LOAD_KKP load_I4P
 #define SAVE_KKP save_I4P
+#define SAVE_ONCE_KKP save_once_I4P
 #include "motion_hdf5_load_save_dataset_agnostic.INC"
 
 #define KKP I2P
@@ -695,6 +761,7 @@ contains
 #define SAVE_DATASET_KKP_7D save_dataset_I2P_7D
 #define LOAD_KKP load_I2P
 #define SAVE_KKP save_I2P
+#define SAVE_ONCE_KKP save_once_I2P
 #include "motion_hdf5_load_save_dataset_agnostic.INC"
 
 #define KKP I1P
@@ -717,5 +784,6 @@ contains
 #define SAVE_DATASET_KKP_7D save_dataset_I1P_7D
 #define LOAD_KKP load_I1P
 #define SAVE_KKP save_I1P
+#define SAVE_ONCE_KKP save_once_I1P
 #include "motion_hdf5_load_save_dataset_agnostic.INC"
 endmodule motion_hdf5_file_object

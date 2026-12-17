@@ -46,7 +46,8 @@ mpirun -np 2 ./exe/motion_write_xdmf_file_test
 The runner launches test executables containing `mpi` in their name with MPI. The XDMF writer smoke
 test can also be launched directly with multiple ranks to exercise the metadata gather. `motion_shared_file_mpi_test` compares the file of
 all the processes with those of each (run it with `--np 7` too; `MOTION_TEST_LARGE=DIR` for a file above 4 GB, `MOTION_TEST_SMALL_DISK=DIR`
-for a full disk); built without the macro it only checks the refusal.
+for a full disk); built without the macro it only checks the refusal. `motion_xh5f_header_mpi_test` reads back every value of the header;
+`python3 scripts/check_xh5f.py FILES` (h5py) checks its files, and any other, against the specification.
 
 ## CI
 
@@ -86,7 +87,7 @@ passes `error` (a process that aborts leaves nobody waiting). The type and the c
 - **`motion_xdmf_file_object.F90`** — Type `xdmf_file_object` + `XDMF_PARAMETERS`. XML/XDMF metadata generation via FoXy. Handles grid types, attribute centers, and data item formats.
 
 ### Layer 3 — High-level unified API (`motion_xh5f_file_object.F90`)
-Type `xh5f_file_object` + `XH5F_PARAMETERS`. Combines HDF5 and XDMF into a single interface. Supports block types: `cartesian`, `cartesian_uniform`, `curvilinear`. This is the primary user-facing API. `declare_blocks` gathers the table of the blocks of all the processes (`motion_xh5f_blocks_object.F90`, the columns of `/xh5f/blocks` of the v1 layout) and, with `declare_field`, declares the datasets of a shared file: both are collective, like every call that every process must make.
+Type `xh5f_file_object` + `XH5F_PARAMETERS`. Combines HDF5 and XDMF into a single interface. Supports block types: `cartesian`, `cartesian_uniform`, `curvilinear`. This is the primary user-facing API. `declare_blocks` gathers the table of the blocks of all the processes (`motion_xh5f_blocks_object.F90`, the columns of `/xh5f/blocks` of the v1 layout) and, with `declare_field`, declares the datasets of a shared file: both are collective, like every call that every process must make. `set_metadata` gives the file its header, `/xh5f` (`motion_xh5f_header_object.F90`, specified in `docs/guide/xh5f-v1.md`): blocks and fields are noted while they are saved, the header is written by `close_file`, and only if `set_metadata` was called: otherwise the files stay byte by byte as they were (26 scripts of ADAM take every root name as a dataset of a block).
 
 ### Entry point (`motion.F90`)
 Thin wrapper that re-exports all public types and parameter constants from the four modules above.
