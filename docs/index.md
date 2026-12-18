@@ -137,7 +137,7 @@ StringiFor = https://github.com/szaghi/StringiFor :: branch=master
 FoXy       = https://github.com/szaghi/FoXy :: branch=master
 BeFoR64    = https://github.com/szaghi/BeFoR64 :: branch=master
 FACE       = https://github.com/szaghi/FACE :: branch=master
-HDFor      = https://github.com/szaghi/HDFor :: tag=v0.7.0 :: src=src/lib
+HDFor      = https://github.com/szaghi/HDFor :: tag=v0.8.0 :: src=src/lib
 MOTIOn     = https://github.com/szaghi/MOTIOn :: branch=main
 ```
 
