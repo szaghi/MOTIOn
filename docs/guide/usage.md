@@ -198,7 +198,20 @@ end program one_file
 - **The name of a dataset** is `<block>-<field>` if `save_block_field` gets no `hdf5_field_name`; one given must be that too.
 - **A field of the nodes** is declared with `field_center=XDMF_PARAMETERS%XDMF_ATTR_CENTER_NODE`, a number for each block with
   `XDMF_ATTR_CENTER_GRID`. What goes in the XDMF file (`XDMF_DATAITEM_NUMBER_FORMAT_XML`) is not declared.
-- **On NFS it is slow** with many small fields, tens of times slower than a file for each process: see [the measures](performance.md#one-file-on-nfs).
+- **On NFS it is slow** with many small fields, tens of times slower than a file for each process: see [the measures](performance.md#one-file-on-nfs),
+  and the settings of Open MPI there.
+- **The file system's options** go to `open_file` with `shared=.true.`, all off by default:
+
+  ```fortran
+  call xh5f%open_file(filename_hdf5='sim.h5', filename_xdmf='sim.xdmf', act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE, shared=.true., &
+                      info=info, align=1048576, threshold=65536, gather=4194304)
+  ```
+
+  `info` is an MPI info object (`MPI_INFO_CREATE`, `MPI_INFO_SET`), whose hints go to `MPI_File_open`; with `align` every dataset
+  of `threshold` bytes or more starts at a multiple of `align` bytes, as the stripes of a parallel file system ask, and the file
+  is larger; with `gather` the writes of a process that follow one another are held up to that many bytes and written as one,
+  and the file is the same, byte for byte. They are [HDFor's](https://github.com/szaghi/HDFor), as the HDF5 library's
+  `h5pset_fapl_mpio_f` and `h5pset_alignment_f` give them.
 - **A declared dataset that nobody saves** stays in the file, with zeros; in a [compressed](#compressed-files) file it is an error. A block that nobody opens is not in the [header](#files-that-say-what-they-hold), if there is one.
 - **An error of one process**, such as a dataset that is not declared or a full disk, is an error for all when the file is closed, also if the
   process is alone: the file is not finished, and no reader opens it. So is a declaration that is not the same on all. After a save that

@@ -339,12 +339,17 @@ contains
 #endif
    endsubroutine spoil
 
-   subroutine create_shared(self, act, is_error_taken, failure)
+   subroutine create_shared(self, act, is_error_taken, failure, info, align, threshold, gather)
    !< Create the file that all the processes of the communicator write: they all call it, and all have the error of any of them.
-   class(hdf5_file_object), intent(inout) :: self           !< File handler.
-   character(*),            intent(in)    :: act            !< File action.
-   logical,                 intent(in)    :: is_error_taken !< The caller takes the error.
-   type(hdf5_error),        intent(inout) :: failure        !< The error.
+   !< The options of the file system go to HDFor's store as they are (`open_file`).
+   class(hdf5_file_object), intent(inout)        :: self           !< File handler.
+   character(*),            intent(in)           :: act            !< File action.
+   logical,                 intent(in)           :: is_error_taken !< The caller takes the error.
+   type(hdf5_error),        intent(inout)        :: failure        !< The error.
+   integer(I4P),            intent(in), optional :: info           !< MPI info object: hints to MPI-IO.
+   integer(I4P),            intent(in), optional :: align          !< Bytes: the data start at a multiple of them.
+   integer(I4P),            intent(in), optional :: threshold      !< Bytes of the smallest data aligned.
+   integer(I4P),            intent(in), optional :: gather         !< Bytes: writes of a process that follow one another, as one.
 #ifdef MOTION_SHARED_FILE
    character(:), allocatable              :: mine           !< Name of the file for this process.
    character(:), allocatable              :: first          !< Name of the file for the first process.
@@ -381,20 +386,27 @@ contains
    elseif (self%pending_code() /= MOTION_OK) then
       call self%conclude
    endif
-   if (self%pending_code() == MOTION_OK) call self%hdf5%create(mine, failure, store=mpi_store(self%comm))
+   if (self%pending_code() == MOTION_OK) &
+      call self%hdf5%create(mine, failure, store=mpi_store(self%comm, info=info, align=align, threshold=threshold, gather=gather))
 #else
    call failure%set(HDF5_ERROR_UNSUPPORTED, 'MOTIOn is compiled without the files written by all the processes: it needs '// &
                                             'HDFor''s src/mpi and the macro MOTION_SHARED_FILE')
 #endif
    endsubroutine create_shared
 
-   subroutine open_file(self, filename, act, comm, error, shared, compression)
+   subroutine open_file(self, filename, act, comm, error, shared, compression, info, align, threshold, gather)
    !< Open HDF5 file.
    !<
    !< With `shared` a file to write is one for all the processes of the communicator, which all open and close it; each dataset
    !< is declared by all of them, with `declare_dataset`, and saved by its owner. A file to read is opened by each process alone.
    !<
    !< With `compression` the datasets to write are shuffled and deflated, but those so small that it would not pay.
+   !<
+   !< The options of the file system are for a file that all the processes write, and go to HDFor's `mpi_store`: `info`
+   !< an MPI info object, its hints passed to `MPI_File_open`; `align` bytes, at a multiple of which the data of at least
+   !< `threshold` bytes (1 if not given) start, as the stripes of a parallel file system ask; `gather` bytes, up to which
+   !< the writes of a process that follow one another are held and written as one, the file the same byte for byte.
+   !< Without them nothing changes.
    class(hdf5_file_object), intent(inout)        :: self     !< File handler.
    character(*),            intent(in)           :: filename !< File name.
    character(*),            intent(in), optional :: act      !< File action ['readonly, overwrite'...].
@@ -402,6 +414,10 @@ contains
    type(motion_error),      intent(out), optional :: error   !< The error: without it a failure stops the program.
    logical,                 intent(in), optional :: shared   !< One file for all the processes, .false. by default.
    integer(I4P),            intent(in), optional :: compression !< Level of compression, from 0, none, the default, to 9.
+   integer(I4P),            intent(in), optional :: info     !< MPI info object, hints to MPI-IO: a file of all the processes.
+   integer(I4P),            intent(in), optional :: align    !< Bytes: the data start at a multiple of them; a file of all.
+   integer(I4P),            intent(in), optional :: threshold !< Bytes of the smallest data aligned, 1 by default; a file of all.
+   integer(I4P),            intent(in), optional :: gather   !< Bytes: writes that follow one another held as one; a file of all.
    character(:), allocatable                     :: act_     !< File action, local var.
    type(hdf5_error)                              :: failure  !< The error.
    logical                                       :: is_there !< The file exists.
@@ -419,10 +435,13 @@ contains
    if (self%compression < 0_I4P .or. self%compression > 9_I4P) &
       call self%note(HDF5_ERROR_ARGUMENT, self%filename%chars()//': compression '//trim(str(self%compression, .true.))// &
                                           ' is not a level from 0, none, to 9')
+   if (.not.self%is_shared .and. (present(info) .or. present(align) .or. present(threshold) .or. present(gather))) &
+      call self%note(HDF5_ERROR_ARGUMENT, self%filename%chars()//': info, align, threshold and gather are for a file to write '// &
+                                          'that all the processes share')
    allocate(self%hdf5)
    ! open file
    if (self%is_shared) then
-      call create_shared(self, act_, present(error), failure)
+      call create_shared(self, act_, present(error), failure, info=info, align=align, threshold=threshold, gather=gather)
    elseif (self%pending_code() == MOTION_OK) then
       select case(act_)
       case(FILE_PARAMETERS%FILE_ACTION_READONLY)

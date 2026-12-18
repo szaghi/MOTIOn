@@ -38,6 +38,12 @@ call write_files(BASE//'-each', MPI_COMM_WORLD, .false.)
 call write_files(BASE//'-shared', MPI_COMM_WORLD, .true.)
 call read_blocks(BASE//'-shared', MPI_COMM_WORLD)
 if (rank == 0_I4P) call compare_files(np)
+! the options of the file system: gathered writes leave the file as it was, aligned data are read back
+call write_files(BASE//'-gather', MPI_COMM_WORLD, .true., gather=65536_I4P)
+if (rank == 0_I4P) call require(is_same_file(BASE//'-shared.h5', BASE//'-gather.h5'), &
+                                'gathered writes: the same file, byte for byte')
+call write_files(BASE//'-aligned', MPI_COMM_WORLD, .true., align=4096_I4P, threshold=512_I4P)
+call read_blocks(BASE//'-aligned', MPI_COMM_WORLD)
 ! two halves of the processes, in another order, write two files at once
 color = merge(1_I4P, 2_I4P, rank < (np + 1_I4P) / 2_I4P)
 call MPI_COMM_SPLIT(MPI_COMM_WORLD, color, -rank, half, ierr)
@@ -151,11 +157,14 @@ contains
    field(1,1,1,1) = -0._R8P
    endfunction field_of
 
-   subroutine write_files(basename, comm, shared)
-   !< Write the blocks of the processes of a communicator, in a file or in one for each.
-   character(*), intent(in)  :: basename         !< Base of the names of the files.
-   integer(I4P), intent(in)  :: comm             !< The communicator.
-   logical,      intent(in)  :: shared           !< One file.
+   subroutine write_files(basename, comm, shared, align, threshold, gather)
+   !< Write the blocks of the processes of a communicator, in a file or in one for each, with the options of the file system given.
+   character(*), intent(in)           :: basename  !< Base of the names of the files.
+   integer(I4P), intent(in)           :: comm      !< The communicator.
+   logical,      intent(in)           :: shared    !< One file.
+   integer(I4P), intent(in), optional :: align     !< Bytes: the data start at a multiple of them.
+   integer(I4P), intent(in), optional :: threshold !< Bytes of the smallest data aligned.
+   integer(I4P), intent(in), optional :: gather    !< Bytes: writes that follow one another, as one.
    character(64)             :: h5name           !< Name of the HDF5 file.
    character(8), allocatable :: names(:)         !< Names of my blocks.
    character(17), allocatable :: types(:)        !< Their types.
@@ -189,7 +198,8 @@ contains
       ghosts(:,:,b) = reshape([g, 1_I4P, 2_I4P, 3_I4P, 4_I4P, 5_I4P], [2,3])
    enddo
    call xh5f%open_file(filename_hdf5=trim(h5name), filename_xdmf=basename//'.xdmf', comm=comm, &
-                       act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE, shared=shared, error=error)
+                       act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE, shared=shared, align=align, threshold=threshold, &
+                       gather=gather, error=error)
    call check(MOTION_OK, 'open '//trim(h5name))
    call xh5f%declare_blocks(block_name=names, block_type=types, nijk=nijk, emin=emin, dxyz=dxyz, level=level, ghosts=ghosts, &
                             error=error)
@@ -326,6 +336,28 @@ contains
    call xh5f%close_file(error=error)
    call check(MOTION_OK, 'close the file read')
    endsubroutine read_blocks
+
+   function is_same_file(a, b) result(is_same)
+   !< Return true if two files have the same bytes.
+   character(*), intent(in)     :: a, b       !< The files.
+   logical                      :: is_same    !< They have.
+   integer(I1P), allocatable    :: x(:), y(:) !< Their bytes.
+   integer(I8P)                 :: na, nb     !< Their sizes.
+   integer(I4P)                 :: unit       !< A unit.
+
+   inquire(file=a, size=na)
+   inquire(file=b, size=nb)
+   is_same = na == nb .and. na > 0_I8P
+   if (.not.is_same) return
+   allocate(x(na), y(nb))
+   open(newunit=unit, file=a, access='stream', form='unformatted', status='old', action='read')
+   read(unit) x
+   close(unit)
+   open(newunit=unit, file=b, access='stream', form='unformatted', status='old', action='read')
+   read(unit) y
+   close(unit)
+   is_same = all(x == y)
+   endfunction is_same_file
 
    subroutine compare_files(n)
    !< Compare the file of all the processes with those of each: the same datasets, the same bits.
@@ -487,6 +519,11 @@ contains
    call h5%declare_dataset(dset_name='a', dset_kind='R8P', nd=[1_I8P], owner=0_I4P, error=error)
    call check(MOTION_ERROR_STATE, 'a dataset declared in the file of one process')
    call h5%close_file(error=error)
+   call h5%open_file(filename=trim(filename), act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE, align=4096_I4P, error=error)
+   call check(MOTION_ERROR_ARGUMENT, 'the options of the file system for the file of one process')
+   call xh5f%open_file(filename_hdf5=BASE//'-bad.h5', shared=.true., act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE, &
+                       align=-1_I4P, error=error)
+   call check(MOTION_ERROR_ARGUMENT, 'a negative alignment')
    call xh5f%open_file(filename_hdf5=BASE//'-bad.h5', shared=.true., act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE, error=error)
    call xh5f%declare_field(field_name='q', field_kind='R8P', error=error)
    call check(MOTION_ERROR_STATE, 'a field before the blocks')

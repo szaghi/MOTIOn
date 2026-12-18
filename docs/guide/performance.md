@@ -88,8 +88,17 @@ write, which on NFS is a request to the server. The smooth fields again, medians
 | `OMPI_MCA_io=romio341`, the other MPI-IO of Open MPI | 3.2 s |
 | `OMPI_MCA_fs_ufs_lock_algorithm=1`, no lock | 1.1 s |
 
-All gave the right files, but on one node only: without locks nothing is known of processes on different nodes, whose systems each keep a
-copy of parts of the file. On NFS write a file for each process, or few large fields.
+All gave the right files on one node. HDFor, which writes the file, has measured more on the same NFS with 64 processes on two
+nodes, and gives two settings of Open MPI for a file of all the processes on NFS
+([its guide](https://github.com/szaghi/HDFor/blob/main/docs/guide/parallel.md#on-nfs)):
+
+```bash
+export OMPI_MCA_fs_ufs_lock_algorithm=1  # no lock at each write: the processes write bytes of their own
+export OMPI_MCA_sharedfp=individual      # no lock file at each MPI_File_open, which on several nodes once waited 13 minutes
+```
+
+With more nodes one file is still slower to close than the HDF5 library's (szaghi/HDFor#5): on NFS write a file for each
+process, or few large fields.
 
 ## Run it
 

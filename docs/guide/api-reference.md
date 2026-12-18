@@ -54,6 +54,10 @@ call xh5f%close_file
 
 With `shared=.true.` the HDF5 file to write is [one for all the processes](usage.md#one-file-or-many), which all open and close it. With `compression=level`, from
 0, the default, to 9, it is [compressed](usage.md#compressed-files).
+A shared file takes the options of the file system too, all off by default: `info`, an MPI info object whose hints go to
+`MPI_File_open`; `align` and `threshold`, the data of `threshold` bytes or more (1 if not given) starting at a multiple of
+`align` bytes; `gather`, the writes of a process that follow one another held up to that many bytes and written as one. They
+are integers, as `use mpi` gives them, and for a file of one process they are `MOTION_ERROR_ARGUMENT`.
 
 ### `declare_blocks`, `declare_field`
 
@@ -176,7 +180,7 @@ Constants object: `HDF5_PARAMETERS`
 ### File and dataspace
 
 ```fortran
-call hdf5%open_file(filename='out.h5', act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE) ! also comm, shared, compression
+call hdf5%open_file(filename='out.h5', act=FILE_PARAMETERS%FILE_ACTION_OVERWRITE) ! also comm, shared, compression, info, align, ...
 call hdf5%open_dspace(dataspace_type=HDF5_PARAMETERS%HDF5_DATASPACE_TYPE_SIMPLE, nd=nijk)
 ! ... save/load datasets ...
 call hdf5%close_dspace
