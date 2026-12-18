@@ -28,6 +28,7 @@ type :: hdf5_parameters_object
    character(6) :: HDF5_DATASPACE_TYPE_SIMPLE = 'simple' !< Create simple type dataspace.
 endtype hdf5_parameters_object
 type(hdf5_parameters_object), parameter :: HDF5_PARAMETERS=hdf5_parameters_object() !< List of HDF5 named constants.
+character(*), parameter :: SHARED_READ='a file that all the processes write is read once it is closed' !< Error of a read.
 
 type, extends(file_base_object) :: hdf5_file_object
    !< HDF5 file object class.
@@ -527,17 +528,19 @@ contains
    type(hdf5_error)                       :: failure    !< The error.
 
    does_exist = .false.
-   if (associated(self%hdf5)) then
-      does_exist = self%hdf5%has(trim(adjustl(dset_name)), failure)
-   else
+   if (.not.associated(self%hdf5)) then
       call failure%set(HDF5_ERROR_STATE, 'the file is not open')
+   elseif (self%is_shared) then
+      call failure%set(HDF5_ERROR_STATE, SHARED_READ)
+   else
+      does_exist = self%hdf5%has(trim(adjustl(dset_name)), failure)
    endif
    call self%report(failure, error)
    endfunction does_dataset_exist
 
    subroutine get_dataset_dims(self, dset_name, nd, nd_max, error)
    !< Get dataset dimensions: not allocated if there is no such dataset.
-   !< @NOTE The file is open to be read: a file being written is read back once it is closed.
+   !< @NOTE A file being written is read too, but one that all the processes write is read once it is closed.
    class(hdf5_file_object),   intent(inout)         :: self      !< File handler.
    character(*),              intent(in)            :: dset_name !< Dataset name.
    integer(I8P), allocatable, intent(out)           :: nd(:)     !< Dataspace datasets dimensions.
@@ -640,6 +643,9 @@ contains
 
    if (.not.associated(self%hdf5)) then
       call failure%set(HDF5_ERROR_STATE, 'the file is not open')
+      return
+   elseif (self%is_shared) then
+      call failure%set(HDF5_ERROR_STATE, SHARED_READ)
       return
    endif
    call self%hdf5%dims(trim(adjustl(dset_name)), nd, failure)

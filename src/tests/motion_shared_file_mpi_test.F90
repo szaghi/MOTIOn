@@ -517,6 +517,11 @@ contains
    call xh5f%save_block_field(xdmf_field_name='q', nd=[2_I8P, 2_I8P, 2_I8P], field=q, &
                               hdf5_field_name=trim(name_of(rank + 1_I4P))//'-q', error=error)
    call check(MOTION_OK, 'the field saved')
+   call xh5f%load_block_field(nd=[2_I8P, 2_I8P, 2_I8P], field=q, hdf5_field_name=trim(name_of(rank + 1_I4P))//'-q', error=error)
+   call check(MOTION_ERROR_STATE, 'a field read back before the file is closed')
+   call require(.not.xh5f%hdf5%does_dataset_exist(dset_name=trim(name_of(rank + 1_I4P))//'-q', error=error), &
+               'no answer before the file is closed')
+   call check(MOTION_ERROR_STATE, 'a dataset asked for before the file is closed')
    if (rank == np - 1_I4P) then
       call xh5f%save_block_field(xdmf_field_name='r', nd=[2_I8P, 2_I8P, 2_I8P], field=q, error=error)
       call check(merge(MOTION_ERROR_STATE, MOTION_OK, np > 1_I4P), 'a field that is not declared')

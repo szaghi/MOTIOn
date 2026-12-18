@@ -14,6 +14,7 @@ type(motion_error)      :: error        !< The error.
 real(R8P)               :: p(4,3,2)     !< A field.
 real(R8P)               :: q(5,3,2)     !< A field of another shape.
 real(R4P)               :: r(4,3,2)     !< A field of another kind.
+integer(I8P), allocatable :: dims(:)   !< Dimensions of a dataset.
 real(R8P), allocatable  :: large(:,:,:) !< A field that does not fit in a small disk.
 character(64)           :: filename     !< Name of the HDF5 file of the process.
 character(512)          :: disk         !< Directory of a small disk.
@@ -45,6 +46,16 @@ call h5%save_dataset(dset_name='p', nd=CELLS, dset=p, error=error)
 call check(MOTION_OK, 'a dataset')
 call h5%save_dataset(dset_name='p', nd=CELLS, dset=p, error=error)
 call check(MOTION_ERROR_EXISTS, 'the same dataset again')
+q = 7._R8P
+call h5%load_dataset(dset_name='p', nd=shape(q, kind=I8P), dset=q, error=error)
+call check(MOTION_ERROR_SHAPE, 'a wrong shape, the file still open to be written')
+call require(h5%does_dataset_exist(dset_name='p', error=error), 'a dataset there before the file is closed')
+call h5%get_dataset_dims(dset_name='p', nd=dims, error=error)
+call require(all(dims == CELLS), 'its dimensions before the file is closed')
+p = -1._R8P
+call h5%load_dataset(dset_name='p', nd=CELLS, dset=p, error=error)
+call check(MOTION_OK, 'a dataset read back before the file is closed')
+call require(all(p == real(rank, R8P)), 'its values before the file is closed')
 r = real(rank, R4P) + 0.1_R4P
 call h5%save_dataset(dset_name='r', nd=CELLS, dset=r, error=error)
 call check(MOTION_OK, 'a dataset of another kind')

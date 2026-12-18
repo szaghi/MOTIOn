@@ -392,7 +392,7 @@ endif
 | `MOTION_ERROR_OPEN` | a file does not exist, or cannot be opened or created |
 | `MOTION_ERROR_EXISTS` | the file of `newfile`, or a dataset of that name, exists |
 | `MOTION_ERROR_IO` | the system refused a read or a write: a full disk |
-| `MOTION_ERROR_STATE` | the file is not open; or, closing a file of all the processes, this process had an error before and the file is given up |
+| `MOTION_ERROR_STATE` | the file is not open; a file of all the processes is read before it is closed; or, closing such a file, this process had an error before and the file is given up |
 | `MOTION_ERROR_ARGUMENT` | an argument is missing or unknown |
 | `MOTION_ERROR_NOT_FOUND` | there is no dataset of that name |
 | `MOTION_ERROR_KIND`, `MOTION_ERROR_SHAPE` | the array is of a kind that does not hold all the values of the dataset, as `R4P` for `R8P`, or has another number of elements; it is left as it was |

@@ -82,7 +82,7 @@ any [communicator](usage.md#communicators).
 - Introspect: `does_dataset_exist`, `get_dataset_dims`
 
 A dataset has the dimensions of the open dataspace, whatever the shape of the array. Three things are not as with the HDF5 library:
-a file is an HDF5 file once it is closed, and can be read from then on; a dataset is loaded into a variable of its own kind, or of one that holds all its values, as `R4P` into `R8P`;
+a file is an HDF5 file once it is closed, but a process reads back what it has saved before it closes its own file (not one that all the processes write); a dataset is loaded into a variable of its own kind, or of one that holds all its values, as `R4P` into `R8P`;
 an array to load must have as many elements as the dataset.
 
 ---

@@ -202,7 +202,8 @@ call hdf5%load_dataset(dset_name='time', dset=t)
 
 `save_once(dset_name, nd, dset)` saves a dataset that the file has once, not one for each block, also text, also without dimensions (`nd` of size 0): `dset` has
 one dimension, and `nd` those of the dataset, 7 at most and 1 for text: if they do not hold as many elements, the error is `MOTION_ERROR_SHAPE`. In a file written by all the processes they all call it, with the same values, and the first one writes them.
-`is_writing()` is true while a file is open to be written.
+`is_writing()` is true while a file is open to be written. Such a file is read too: `load_dataset`, `does_dataset_exist` and `get_dataset_dims` find
+what has been saved in it so far. A file that all the processes write is read once it is closed: before, they return `MOTION_ERROR_STATE`.
 
 ### Introspection
 
