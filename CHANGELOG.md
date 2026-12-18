@@ -4,6 +4,31 @@ All notable changes to this project are documented here.
 Versions follow [Semantic Versioning](https://semver.org/).
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.3.0] — 2026-12-18
+### Added
+- **xh5f**: One file written by all ranks
+
+- **xh5f**: Files describe their blocks, fields and time (v1)
+
+- **xh5f**: Compressed fields
+
+
+### Documentation
+- Kinds and members of the examples as they are
+
+- **xh5f**: Specify the v1 layout
+
+- **xh5f**: Readers of before see no change (G3)
+
+
+### Fixed
+- **xdmf**: A full disk does not abort a program built by nvfortran
+
+
+### Performance
+- **xdmf**: Tags of many blocks in linear time with nvfortran
+
+
 ## [0.2.0] — 2026-12-17
 ### Added
 - **build**: Fpm support
