@@ -175,6 +175,23 @@ blocks, one file for all the processes. They serve to test other readers too.
 - A reader of older files that goes through the names of the root group now finds `xh5f` among them, a group and not a dataset: skip it, or look for the names
   ending in `-origin`.
 
+## Compatibility
+
+The header changes nothing for a reader of the data. Measured on the files of ADAM, `wedge-oblique` at level 2 on 4 processes, written before and after
+the header (szaghi/adam@91d84126, 2026-12-17):
+
+| Reader | Result |
+|---|---|
+| `iris/scripts/shadowgraph.py --kind schlieren` and `--kind shadowgraph`, `--npy` | the same arrays, `numpy.array_equal`, at both steps saved |
+| ParaView 6.1.1, the default XDMF reader | the same arrays of all the fields; every field shown |
+| the XDMF files | the same bytes |
+| the other datasets, the histories, the restart files | the same bytes |
+
+The header made each HDF5 file 7.9 kB larger, 0.83 % of a file of 4 blocks. Each block adds 130 bytes of data to it, so a process with 64 blocks at
+level 4, a file of 15 MB, grows by about 0.1 % (computed, not measured).
+
+ParaView's Xdmf3 reader does not open these files, with the header or without.
+
 ## From the files of before
 
 Where a reader finds today what is not in the data, after the scripts of ADAM's
