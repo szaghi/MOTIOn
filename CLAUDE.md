@@ -69,7 +69,7 @@ blocking like any other compiler.
 - **FoXy** — XML generation (used for XDMF output)
 - **BeFoR64** — Base64 encoding
 - **FACE** — ANSI terminal colors
-- **HDFor** — HDF5 files in pure Fortran, pinned to a tag (its version decides the bytes of the files)
+- **HDFor** — HDF5 files in pure Fortran, from its main branch like the other dependencies (owner, 2026-12-18): a change of HDFor can change the bytes of the files
 
 To fetch or update dependencies, use `fobis fetch` or `fobis fetch --update`.
 
