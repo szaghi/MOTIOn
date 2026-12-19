@@ -199,7 +199,7 @@ end program one_file
 - **A field of the nodes** is declared with `field_center=XDMF_PARAMETERS%XDMF_ATTR_CENTER_NODE`, a number for each block with
   `XDMF_ATTR_CENTER_GRID`. What goes in the XDMF file (`XDMF_DATAITEM_NUMBER_FORMAT_XML`) is not declared.
 - **On NFS it is slow** with many small fields, tens of times slower than a file for each process: see [the measures](performance.md#one-file-on-nfs),
-  and the settings of Open MPI there.
+  and never without the lock of Open MPI on several nodes: the file is damaged.
 - **The file system's options** go to `open_file` with `shared=.true.`, all off by default:
 
   ```fortran

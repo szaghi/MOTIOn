@@ -88,17 +88,46 @@ write, which on NFS is a request to the server. The smooth fields again, medians
 | `OMPI_MCA_io=romio341`, the other MPI-IO of Open MPI | 3.2 s |
 | `OMPI_MCA_fs_ufs_lock_algorithm=1`, no lock | 1.1 s |
 
-All gave the right files on one node. HDFor, which writes the file, has measured more on the same NFS with 64 processes on two
-nodes, and gives two settings of Open MPI for a file of all the processes on NFS
-([its guide](https://github.com/szaghi/HDFor/blob/main/docs/guide/parallel.md#on-nfs)):
+All gave the right files on one node. **On several nodes, never `OMPI_MCA_fs_ufs_lock_algorithm=1`.** Without the lock the files
+are damaged: NFS clients write back whole pages of their cache, and a page with the bytes of processes of two nodes goes back
+with a stale copy of the other's. Measured on the same NFS, 4 nodes of 64 processes, a file of all of 1.7 GB, read back bit by
+bit (2026-12-19, jobs 1374802, 1374817, 1374818):
 
-```bash
-export OMPI_MCA_fs_ufs_lock_algorithm=1  # no lock at each write: the processes write bytes of their own
-export OMPI_MCA_sharedfp=individual      # no lock file at each MPI_File_open, which on several nodes once waited 13 minutes
-```
+| Settings | One file | One file, compressed |
+|---|---|---|
+| `lock_algorithm=1` | wrong values at the processes on the edges of the nodes, twice of two | damaged, twice of two |
+| `lock_algorithm=1`, `align=4096` | right, twice of two, but 93 and 137 s, against 1.4 to 3.2 s for a file each | damaged, twice of two |
+| default | not done in an hour | |
 
-With more nodes one file is still slower to close than the HDF5 library's (szaghi/HDFor#5): on NFS write a file for each
-process, or few large fields.
+On NFS, and on several nodes above all, write a file for each process. `OMPI_MCA_sharedfp=individual` takes no lock file at each
+`MPI_File_open`, which on several nodes once waited 13 minutes ([HDFor's guide](https://github.com/szaghi/HDFor/blob/main/docs/guide/parallel.md#on-nfs)),
+and it changes no byte of the files.
+
+## A checkpoint on a cluster
+
+Each process writes 100 blocks of 24³ cells and 6 fields in double precision, 66 MB, with the five writers in turn: a file for each
+process and one file of all, each plain and at compression level 1, and the HDF5 library writing one file with MPI-IO. Then each
+process reads its blocks back with MOTIOn and compares the bits. Medians of 21 checkpoints, seconds to write:
+
+| Processes | Data | A file each | A file each, level 1 | One file | One file, level 1 | HDF5 library, one file |
+|---|---|---|---|---|---|---|
+| 1 | 66 MB | 0.186 | 1.174 | 0.277 | 1.200 | 0.209 |
+| 32, one node | 2.1 GB | 2.19 | 2.32 | 9.61 | 11.51 | 49.11 |
+
+Every bit was read back right. Level 1 makes the files 64 to 71 % as large. The data were read back in 0.06 to 0.30 s on one process,
+0.5 to 2.9 s on 32.
+
+- **A file for each process is the fastest**, on one process and on 32.
+- **One file of all is 5 times faster than the HDF5 library's** on 32 processes. On one process it is 0.07 s slower: there write a
+  file for each.
+- **On several nodes one file is not usable on NFS**, [above](#one-file-on-nfs): damaged without the lock of Open MPI, too slow
+  with it. 256 processes on 4 nodes were not measured for that.
+
+- **Machine:** medooza, nodes of two Intel Xeon Gold 6338 (64 cores), files on NFS 4.2 (an Isilon server), 2026-12-19, jobs 1374597
+  and 1374802.
+- **Software:** gfortran 16.2.0 with `-O2`, Open MPI 5.0.11 with `OMPI_MCA_fs_ufs_lock_algorithm=1` (on one node only) and
+  `OMPI_MCA_sharedfp=individual`; MOTIOn 6d36478, HDFor 8487c98; the HDF5 library 2.3.0 with MPI.
+- **Run it:** `scripts/bench_checkpoint.slurm` and `scripts/bench/bench_checkpoint.F90`; the script says how.
 
 ## Run it
 
