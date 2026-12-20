@@ -88,10 +88,10 @@ write, which on NFS is a request to the server. The smooth fields again, medians
 | `OMPI_MCA_io=romio341`, the other MPI-IO of Open MPI | 3.2 s |
 | `OMPI_MCA_fs_ufs_lock_algorithm=1`, no lock | 1.1 s |
 
-All gave the right files on one node. **On several nodes, never `OMPI_MCA_fs_ufs_lock_algorithm=1`.** Without the lock the files
+All gave the right files on one node. **On several nodes, never `OMPI_MCA_fs_ufs_lock_algorithm=1` without `align`.** Without the lock the files
 are damaged: NFS clients write back whole pages of their cache, and a page with the bytes of processes of two nodes goes back
 with a stale copy of the other's. Measured on the same NFS, 4 nodes of 64 processes, a file of all of 1.7 GB, read back bit by
-bit (2026-12-19, jobs 1374802, 1374817, 1374818):
+bit (2026-12-19, jobs 1374802, 1374817, 1374818, HDFor 8487c98):
 
 | Settings | One file | One file, compressed |
 |---|---|---|
@@ -99,7 +99,36 @@ bit (2026-12-19, jobs 1374802, 1374817, 1374818):
 | `lock_algorithm=1`, `align=4096` | right, twice of two, but 93 and 137 s, against 1.4 to 3.2 s for a file each | damaged, twice of two |
 | default | not done in an hour | |
 
-On NFS, and on several nodes above all, write a file for each process. `OMPI_MCA_sharedfp=individual` takes no lock file at each
+Since HDFor b3be403, `align` places the chunk indexes and the start of the metadata on its boundaries too, and one aligned file is
+right, compressed as well. The same NFS, 4 nodes of 64 processes, `lock_algorithm=1`, 10 blocks a process (20,480 datasets), written by
+HDFor's own benchmark with the blocks of MOTIOn; medians of 7, the slowest in brackets (2026-12-20, job 1376940,
+[HDFor's guide](https://szaghi.github.io/HDFor/guide/mpi-io#one-file-against-a-file-for-each-rank)):
+
+| Settings | Plain | Compressed |
+|---|---|---|
+| a file each | 1.07 s (1.49), right 7 of 7 | 0.42 s (0.57), right 7 of 7 |
+| one file, `align=4096`, `threshold=1` | 15.5 s (231), right 7 of 7 | 85.6 s (274), right 7 of 7 |
+| one file, not aligned (job 1376560) | damaged 7 of 7 | damaged 7 of 7 |
+
+The aligned file was right in 28 runs of 28, these and those of job 1376560
+([alignment on NFS](https://szaghi.github.io/HDFor/guide/mpi-io#the-alignment-on-nfs)), but by the median it is 14 to 200 times
+slower than a file each. In 9 runs of 14 it waited 41 to 274 s, and the file not aligned waits as often: the waits come from one file
+written by several nodes, not from the alignment, and the 93 and 137 s above fit such waits. Without them, in its quickest runs, it is
+still 10 to 40 times slower.
+
+The HDF5 library is no safer there: in the same case, its contiguous datasets not aligned were all wrong, 8,192 of 8,192, and its
+compressed ones were not written, or the writing hung; aligned contiguous ones were right, as HDFor's
+([HDFor#6](https://github.com/szaghi/HDFor/issues/6#issuecomment-7873811876), jobs 1375251 and 1375349).
+
+On Lustre one file of all written from several nodes was right without the lock: 2 nodes of 96 processes, contiguous, compressed,
+and compressed aligned, every dataset read back right; there `align` pays, as compressed datasets not aligned took 5 times as long
+([HDFor#6](https://github.com/szaghi/HDFor/issues/6#issuecomment-7874063639), ESA SpaceHPC, stripe count 7).
+
+On NFS, and on several nodes above all, write a file for each process. Where one file is required, open it with
+`shared=.true., align=4096, threshold=1` under `OMPI_MCA_fs_ufs_lock_algorithm=1`: right, but 14 to 200 times slower. It is
+right because each dataset of MOTIOn's file is written by the one process that owns its block; alignment would not protect a dataset
+written in parts by several processes, whose parts share pages
+([HDFor's best practice](https://szaghi.github.io/HDFor/guide/mpi-io#best-practice)). `OMPI_MCA_sharedfp=individual` takes no lock file at each
 `MPI_File_open`, which on several nodes once waited 13 minutes ([HDFor's guide](https://github.com/szaghi/HDFor/blob/main/docs/guide/parallel.md#on-nfs)),
 and it changes no byte of the files.
 
@@ -120,8 +149,8 @@ Every bit was read back right. Level 1 makes the files 64 to 71 % as large. The 
 - **A file for each process is the fastest**, on one process and on 32.
 - **One file of all is 5 times faster than the HDF5 library's** on 32 processes. On one process it is 0.07 s slower: there write a
   file for each.
-- **On several nodes one file is not usable on NFS**, [above](#one-file-on-nfs): damaged without the lock of Open MPI, too slow
-  with it. 256 processes on 4 nodes were not measured for that.
+- **On several nodes of NFS one file is slow**, [above](#one-file-on-nfs): damaged without the lock of Open MPI unless aligned, and 14
+  to 200 times slower than a file each when aligned. 256 processes on 4 nodes were not measured with this benchmark for that.
 
 - **Machine:** medooza, nodes of two Intel Xeon Gold 6338 (64 cores), files on NFS 4.2 (an Isilon server), 2026-12-19, jobs 1374597
   and 1374802.
