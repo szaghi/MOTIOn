@@ -15,6 +15,8 @@ FoXy       = https://github.com/szaghi/FoXy
 # HDF5 files in Fortran: no HDF5 library. Its main branch, like the other dependencies.
 # src/mpi is for the files written by all the processes, compiled with -DMOTION_SHARED_FILE
 HDFor      = https://github.com/szaghi/HDFor :: src=src/lib,src/mpi
+# deflate of HDFor, at the tag HDFor pins (fobis fetch is not transitive): only the modules HDFor uses are compiled
+zip-fortran = https://github.com/jacobwilliams/zip-fortran :: tag=0.8.1 :: use=sources
 PENF       = https://github.com/szaghi/PENF
 StringiFor = https://github.com/szaghi/StringiFor
 
@@ -46,6 +48,7 @@ $EXDIRS        = BeFoR64/src/tests/ BeFoR64/src/third_party/ BeFoR64/docs/
                  FACE/src/tests/ FACE/src/third_party/ FACE/docs/
                  FoXy/src/tests/ FoXy/src/third_party/ FoXy/docs/ FoXy/benchmarks/
                  PENF/src/tests/ PENF/src/third_party/ PENF/docs/
+                 zip-fortran/app/ zip-fortran/test/ zip-fortran/example/ zip-fortran/docs/
                  StringiFor/src/tests/ StringiFor/src/third_party/ StringiFor/docs/ StringiFor/scripts/
 
 # main modes
